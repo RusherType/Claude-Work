@@ -216,9 +216,8 @@ test.describe("landed cost", () => {
     await page.getByRole("link", { name: "Older" }).click();
     await expect(page.getByText("Page 2 of 2")).toBeVisible();
     await page.getByRole("link", { name: "Filler 60" }).click();
-    await expect(page.getByRole("alert")).toContainText(
-      "not in a form we can show",
-    );
+    // By its text: after a client-side navigation, Next's route announcer is an alert too.
+    await expect(page.getByText(/not in a form we can show/)).toBeVisible();
     page.once("dialog", (d) => d.accept());
     await page.getByRole("button", { name: "Delete quote" }).click();
     await expect(page.getByText("Quote deleted.")).toBeVisible();
