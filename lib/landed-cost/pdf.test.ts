@@ -1,5 +1,5 @@
-import { PDFDocument } from "pdf-lib";
-import { describe, expect, it } from "vitest";
+import { PDFDocument, PDFPage } from "pdf-lib";
+import { describe, expect, it, vi } from "vitest";
 import {
   MAX_PDF_ROWS,
   pdfRows,
@@ -131,14 +131,36 @@ describe("limits on what one PDF can cost", () => {
   it("prints the longest quote it accepts quickly, down to the totals and the disclaimer", async () => {
     // 100 lines of 5 + 4 + 4 rows, with every string at its stored maximum.
     const biggest = stuff(100, 4);
+    biggest.totals.totals.landedCost = "987654.32";
     expect(pdfRows(biggest)).toBeLessThanOrEqual(MAX_PDF_ROWS);
+    const drawn: { text: string; y: number }[] = [];
+    const draw = vi
+      .spyOn(PDFPage.prototype, "drawText")
+      .mockImplementation(function (text, options) {
+        drawn.push({ text, y: options?.y ?? Number.NaN });
+      });
     const started = performance.now();
-    const bytes = await quotePdf(biggest, long);
+    try {
+      await quotePdf(biggest, long);
+    } finally {
+      draw.mockRestore();
+    }
     const seconds = (performance.now() - started) / 1000;
     // Was about 5 minutes before the line cut was bounded (security audit H1).
     expect(seconds).toBeLessThan(5);
-    const doc = await PDFDocument.load(bytes);
-    // Every page ends inside the page: nothing is drawn below the bottom margin.
-    expect(doc.getPageCount()).toBeGreaterThan(10);
+    const texts = drawn.map((d) => d.text);
+    expect(texts).toContain("$987,654.32");
+    expect(texts.at(-1)).toBe(
+      "Codes marked suggested have not been confirmed by a person.",
+    );
+    expect(texts.some((t) => t.startsWith("An estimate from published"))).toBe(
+      true,
+    );
+    // Nothing is drawn below the bottom margin (48) or above the page (792).
+    const ys = drawn.map((d) => d.y);
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(48);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(792);
+    // Every row the count allows for is at most one text draw plus one amount.
+    expect(drawn.length).toBeLessThanOrEqual(2 * pdfRows(biggest));
   }, 20_000);
 });

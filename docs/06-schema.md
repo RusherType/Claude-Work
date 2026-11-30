@@ -213,6 +213,8 @@ Tenant data is scoped by `workspace_id` and protected by RLS; shared reference d
   - `delete_quote(quote)`: owners and admins of a live workspace; the lines go with it; audited
     as `quote.delete`.
   - The PDF is refused (422) for a quote of more than 1,500 printed rows, rather than cut off.
+  - The calculator page lists the newest 20 quotes; `/app/landed-cost/quotes` pages through all
+    of them, so every quote can be opened, downloaded or deleted.
   - A saved quote is shown and printed as stored, never recomputed. On the way back it is
     checked with Zod, and "Source" links are taken from the published measure and fee rows by
     id, never from the stored JSON.

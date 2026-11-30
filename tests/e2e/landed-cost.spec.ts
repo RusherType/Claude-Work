@@ -189,5 +189,43 @@ test.describe("landed cost", () => {
     await page.getByRole("button", { name: "Delete quote" }).click();
     await expect(page.getByText("Quote deleted.")).toBeVisible();
     await expect(page.getByText("No quotes yet.")).toBeVisible();
+
+    // Old quotes stay within reach: with 60 of them, the oldest is on page 2 of "All quotes".
+    // These rows hold no figures, as a quote saved by calling the database directly could, so
+    // the page can't show them, but an owner can still delete one.
+    await withLocalDb((db) =>
+      db.query(
+        `insert into public.quotes (workspace_id, name, origin, mode, entry_date, currency,
+           fx_rate_to_usd, status, totals, created_at)
+         select workspace_id, 'Filler ' || g, 'CN', 'express', current_date, 'USD', 1, 'ok',
+                '{}', now() - make_interval(mins => g)
+         from public.products, generate_series(1, 60) g where sku = $1`,
+        [sku],
+      ),
+    );
+    await page.reload();
+    const sidebar = page.getByRole("complementary", { name: "Saved quotes" });
+    await expect(
+      sidebar.getByRole("link", { name: "Filler 1", exact: true }),
+    ).toBeVisible();
+    await expect(sidebar.getByRole("link", { name: "Filler 60" })).toHaveCount(
+      0,
+    );
+    await sidebar.getByRole("link", { name: "All quotes (60)" }).click();
+    await expect(page.getByText("Page 1 of 2")).toBeVisible();
+    await page.getByRole("link", { name: "Older" }).click();
+    await expect(page.getByText("Page 2 of 2")).toBeVisible();
+    await page.getByRole("link", { name: "Filler 60" }).click();
+    await expect(page.getByRole("alert")).toContainText(
+      "not in a form we can show",
+    );
+    page.once("dialog", (d) => d.accept());
+    await page.getByRole("button", { name: "Delete quote" }).click();
+    await expect(page.getByText("Quote deleted.")).toBeVisible();
+    await expect(
+      page
+        .getByRole("complementary", { name: "Saved quotes" })
+        .getByRole("link", { name: "All quotes (59)" }),
+    ).toBeVisible();
   });
 });

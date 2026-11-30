@@ -143,7 +143,8 @@ export async function saveQuote(
   });
   if (!parsed.success) {
     const errors = fieldErrors(parsed.error, "input");
-    // The total travels in a hidden field: if only that is wrong, there is nothing to highlight.
+    // The figures digest travels in a hidden field: if only that is wrong, there is nothing to
+    // highlight.
     const hiddenOnly = Object.keys(errors).every((k) => k === "shown");
     return {
       status: "error",

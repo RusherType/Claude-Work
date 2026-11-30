@@ -12,7 +12,8 @@ export function DeleteQuote({
   name,
 }: {
   quoteId: string;
-  name: string;
+  /** Left out for a quote whose saved data can't be shown (its name is not loaded). */
+  name?: string;
 }) {
   const [state, action, pending] = useActionState(deleteQuote, idle);
   return (
@@ -20,9 +21,8 @@ export function DeleteQuote({
       action={action}
       className="flex flex-col items-end gap-1"
       onSubmit={(e) => {
-        if (
-          !window.confirm(`Delete the quote “${name}”? This can't be undone.`)
-        )
+        const what = name ? `the quote \u201c${name}\u201d` : "this quote";
+        if (!window.confirm(`Delete ${what}? This can't be undone.`))
           e.preventDefault();
       }}
     >

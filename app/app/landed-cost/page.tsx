@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { COUNTRIES } from "@/lib/countries";
-import { MONEY } from "@/lib/landed-cost/stored";
+import { RECENT_QUOTES } from "@/lib/landed-cost/quote-list";
 import { createClient } from "@/lib/supabase/server";
-import { Decimal, formatUsd } from "@/lib/tariff/money";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { Calculator } from "./calculator";
+import { QUOTE_ROW_COLUMNS, QuoteRow } from "./quote-row";
 
 export const metadata: Metadata = { title: "Landed cost · ClearDuty" };
 
@@ -33,10 +33,11 @@ export default async function LandedCostPage(
       .maybeSingle(),
     supabase
       .from("quotes")
-      .select("id, name, created_at, status, totals->totals->>landedCost")
+      .select(QUOTE_ROW_COLUMNS, { count: "exact" })
       .eq("workspace_id", ctx.workspace.id)
       .order("created_at", { ascending: false })
-      .limit(20),
+      .order("id")
+      .limit(RECENT_QUOTES),
   ]);
   if (workspace.error || quotes.error)
     throw new Error("Could not load the calculator");
@@ -80,26 +81,20 @@ export default async function LandedCostPage(
               No quotes yet. Calculate one and save it to keep a record.
             </p>
           ) : (
-            <ul className="flex flex-col gap-2 text-sm">
-              {quotes.data.map((q) => (
-                <li key={q.id} className="flex flex-col">
-                  <Link
-                    href={`/app/landed-cost/quotes/${q.id}`}
-                    className="text-brand underline"
-                  >
-                    {q.name}
-                  </Link>
-                  <span className="text-muted text-xs">
-                    {q.created_at?.slice(0, 10)}
-                    {typeof q.landedCost === "string" &&
-                    MONEY.test(q.landedCost)
-                      ? ` · ${formatUsd(new Decimal(q.landedCost))}`
-                      : ""}
-                    {q.status === "needs_review" ? " · Needs review" : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="flex flex-col gap-2 text-sm">
+                {quotes.data.map((q) => (
+                  <QuoteRow key={q.id} quote={q} />
+                ))}
+              </ul>
+              {/* Older quotes are never out of reach: every one is on the full list. */}
+              <Link
+                href="/app/landed-cost/quotes"
+                className="text-brand text-sm underline"
+              >
+                All quotes ({quotes.count ?? quotes.data.length})
+              </Link>
+            </>
           )}
         </aside>
       </div>

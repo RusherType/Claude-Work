@@ -38,10 +38,18 @@ export default async function QuotePage(
         ← Landed cost
       </Link>
       {quote === "unreadable" ? (
-        <p role="alert" className="text-risk text-sm">
-          This quote&apos;s saved figures are not in a form we can show. Price
-          it again from the calculator.
-        </p>
+        <>
+          <p role="alert" className="text-risk text-sm">
+            This quote&apos;s saved figures are not in a form we can show. Price
+            it again from the calculator.
+          </p>
+          {/* It still counts toward the workspace's limit, so it can still be deleted. */}
+          {canDelete && (
+            <div className="flex">
+              <DeleteQuote quoteId={id} />
+            </div>
+          )}
+        </>
       ) : (
         <>
           <div className="flex flex-wrap items-start justify-between gap-3">

@@ -612,3 +612,16 @@ reviewer confirmed all 13 round-1 findings fixed and asked for one more round. F
 - **Test counts:** `pnpm test` runs both projects (the database project's static tests run
   without a database), which is why it reports more than the unit project alone.
 - **Still open, for CD-104:** per-user rate limits on calculate, save and the PDF route.
+
+**CD-051 review, round 3.** CI was green on b6c04cd; the reviewer confirmed round 2 and found
+two gaps left by the new limit and delete, now fixed:
+- **Unreadable quotes can be deleted:** a quote whose saved data can't be shown still counts
+  toward the 2,000 limit, so owners and admins get the Delete button there too.
+- **Every quote is reachable:** the calculator page lists the newest 20 and links to
+  "All quotes (N)", a paged list (50 a page) of every saved quote. Before, a quote older than
+  the newest 20 could not be opened, downloaded or deleted.
+- **Tests:** paging helpers; the PDF test now asserts the grand total, the disclaimer and that
+  nothing is drawn outside the page; the e2e seeds 60 quotes, opens the oldest from page 2
+  and deletes it.
+- **For CD-104:** the 60-saves-an-hour limit counts quotes that still exist, so deleting
+  resets it for owners and admins; count `quote.save` audit rows when rate limits are built.
