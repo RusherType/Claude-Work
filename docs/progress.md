@@ -625,3 +625,10 @@ two gaps left by the new limit and delete, now fixed:
   and deletes it.
 - **For CD-104:** the 60-saves-an-hour limit counts quotes that still exist, so deleting
   resets it for owners and admins; count `quote.save` audit rows when rate limits are built.
+
+**Security patch (Next.js 16.4.6):** `next build` refused to run on 16.4.3 (Next's own
+`SecurityFatalError`): seven moderate advisories cover 16.0–16.4.4, including cache disclosure
+and poisoning with `use cache`, an SVG rejection bypass in image optimisation, and cross-client
+response injection when self-hosted. Updated `next` and `eslint-config-next` to 16.4.6 (fixed
+from 16.4.5). Lint, typecheck, unit and database tests and the build pass; `pnpm audit --prod`
+is clean.
