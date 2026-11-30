@@ -10,7 +10,7 @@ Plan and phase order: `docs/08-plan.md`. Schema: `supabase/migrations/` + `docs/
 
 ## Stack
 
-Next.js 16.3 App Router + Server Actions, React 19, TypeScript strict, Tailwind v4, shadcn/ui,
+Next.js 16.4 App Router + Server Actions, React 19, TypeScript strict, Tailwind v4, shadcn/ui,
 Supabase (Postgres, pgvector, Auth, RLS, Storage, Realtime), Inngest, Claude API, Voyage, Stripe,
 Resend, Sentry, PostHog. Package manager: pnpm. Tests: Vitest (unit), Playwright (e2e).
 
