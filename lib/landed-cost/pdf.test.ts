@@ -133,21 +133,24 @@ describe("limits on what one PDF can cost", () => {
     const biggest = stuff(100, 4);
     biggest.totals.totals.landedCost = "987654.32";
     expect(pdfRows(biggest)).toBeLessThanOrEqual(MAX_PDF_ROWS);
+    // Timed for real, drawing included.
+    const started = performance.now();
+    await quotePdf(biggest, long);
+    const seconds = (performance.now() - started) / 1000;
+    // Was about 5 minutes before the line cut was bounded (security audit H1).
+    expect(seconds).toBeLessThan(5);
+    // Then again with drawText recorded, to check what is drawn and where.
     const drawn: { text: string; y: number }[] = [];
     const draw = vi
       .spyOn(PDFPage.prototype, "drawText")
       .mockImplementation(function (text, options) {
         drawn.push({ text, y: options?.y ?? Number.NaN });
       });
-    const started = performance.now();
     try {
       await quotePdf(biggest, long);
     } finally {
       draw.mockRestore();
     }
-    const seconds = (performance.now() - started) / 1000;
-    // Was about 5 minutes before the line cut was bounded (security audit H1).
-    expect(seconds).toBeLessThan(5);
     const texts = drawn.map((d) => d.text);
     expect(texts).toContain("$987,654.32");
     expect(texts.at(-1)).toBe(

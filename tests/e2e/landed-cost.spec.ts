@@ -215,6 +215,11 @@ test.describe("landed cost", () => {
     await expect(page.getByText("Page 1 of 2")).toBeVisible();
     await page.getByRole("link", { name: "Older" }).click();
     await expect(page.getByText("Page 2 of 2")).toBeVisible();
+    // A page past the end goes back to the first.
+    await page.goto("/app/landed-cost/quotes?page=99");
+    await expect(page).toHaveURL(/\/app\/landed-cost\/quotes$/);
+    await expect(page.getByText("Page 1 of 2")).toBeVisible();
+    await page.goto("/app/landed-cost/quotes?page=2");
     await page.getByRole("link", { name: "Filler 60" }).click();
     // By its text: after a client-side navigation, Next's route announcer is an alert too.
     await expect(page.getByText(/not in a form we can show/)).toBeVisible();
