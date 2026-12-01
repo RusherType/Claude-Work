@@ -632,3 +632,10 @@ and poisoning with `use cache`, an SVG rejection bypass in image optimisation, a
 response injection when self-hosted. Updated `next` and `eslint-config-next` to 16.4.6 (fixed
 from 16.4.5). Lint, typecheck, unit and database tests and the build pass; `pnpm audit --prod`
 is clean.
+
+**CD-051 ticked.** The security audit passed (after round 1) and the reviewer approved after
+four rounds. CI is green at 98c1f6d on all three jobs, including the landed-cost Playwright flow
+on desktop and mobile: price, stale figures, a formal entry going to review, a suggested code,
+exchange-rate clearing, a save refused after the data changed, save, PDF (and none without a
+session), the full paged list of quotes, and deleting a quote, including one whose saved data
+can't be shown.
