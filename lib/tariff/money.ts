@@ -77,6 +77,26 @@ function wholeItems(quantity: number): number {
   return quantity;
 }
 
+/**
+ * An invoice's line totals (value per item × items, to the cent) and their sum. Amounts are in
+ * the invoice currency, as plain decimal strings ("12.30").
+ */
+export function invoiceTotals(
+  lines: { unitValue: string; quantity: number }[],
+): { lines: string[]; total: string } {
+  const totals = lines.map((l) => lineValue(l.unitValue, l.quantity));
+  return {
+    lines: totals,
+    total: usd(sum(totals.map((t) => new Decimal(t)))),
+  };
+}
+
+/** "1234.5", "EUR" -> "1,234.50 EUR": any currency, for documents (no symbol guessing). */
+export function formatMoney(amount: string, currency: string): string {
+  const [int, frac] = usd(dec(amount, "amount")).split(".");
+  return `${int.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${frac} ${currency}`;
+}
+
 export function sum(values: Decimal[]): Decimal {
   return values.reduce((a, b) => a.plus(b), new Decimal(0));
 }

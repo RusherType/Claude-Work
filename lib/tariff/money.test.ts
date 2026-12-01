@@ -3,7 +3,9 @@ import {
   allocate,
   dec,
   Decimal,
+  formatMoney,
   formatUsd,
+  invoiceTotals,
   isoDate,
   lineQuantity,
   lineValue,
@@ -106,5 +108,31 @@ describe("lineValue and lineQuantity", () => {
   it("refuse values that are not plain decimals", () => {
     expect(() => lineValue("1e3", 1)).toThrow(/unit value/);
     expect(() => lineQuantity("abc", 1)).toThrow(/quantity per item/);
+  });
+});
+
+describe("invoiceTotals", () => {
+  it("totals each line to the cent and adds them exactly", () => {
+    expect(
+      invoiceTotals([
+        { unitValue: "4.20", quantity: 100 },
+        { unitValue: "0.10", quantity: 3 },
+        { unitValue: "12", quantity: 1 },
+      ]),
+    ).toEqual({ lines: ["420.00", "0.30", "12.00"], total: "432.30" });
+  });
+
+  it("is zero for no lines and refuses bad input", () => {
+    expect(invoiceTotals([])).toEqual({ lines: [], total: "0.00" });
+    expect(() => invoiceTotals([{ unitValue: "-1", quantity: 1 }])).toThrow();
+    expect(() => invoiceTotals([{ unitValue: "1", quantity: 0 }])).toThrow();
+  });
+});
+
+describe("formatMoney", () => {
+  it("groups thousands and names the currency", () => {
+    expect(formatMoney("1234.5", "EUR")).toBe("1,234.50 EUR");
+    expect(formatMoney("0", "USD")).toBe("0.00 USD");
+    expect(formatMoney("1234567.891", "INR")).toBe("1,234,567.89 INR");
   });
 });

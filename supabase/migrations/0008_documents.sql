@@ -46,11 +46,12 @@ begin
   end if;
 end $$;
 
--- The name shown for whoever confirmed a code: their profile name, else their email.
+-- The name shown for whoever confirmed a code: their profile name, else their email (at most
+-- 200 characters, so a long profile name never makes a snapshot unreadable).
 create or replace function confirmer_name(p_user uuid)
 returns text
 language sql stable security definer set search_path = '' as $$
-  select coalesce(nullif(btrim(p.full_name), ''), u.email::text)
+  select left(coalesce(nullif(btrim(p.full_name), ''), u.email::text), 200)
   from auth.users u left join public.profiles p on p.id = u.id
   where u.id = p_user;
 $$;
