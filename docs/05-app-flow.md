@@ -52,6 +52,14 @@ Confirmed --tariff change or product edit--> Outdated --re-check--> Reason and v
 3. Only confirmed SKUs allowed; others listed with a review link.
 4. Generate → PDF saved to Storage and downloaded.
 
+As built (CD-070/071): there are no orders yet, so an invoice takes products found in the catalog,
+with a quantity and unit value each. The parties, Incoterm and currency start as the last
+invoice's (else the workspace's default Incoterm). A classification sheet lists every product with
+a confirmed code. Products with only a suggested code, or no country of origin, are listed with a
+link to fix them. Instead of a stored file, the document is saved as a snapshot of the confirmed
+data; its PDF (and a sheet's CSV) is generated from that snapshot on every download, so it always
+matches the record (docs/06-schema.md, "Documents").
+
 ## Flow F — Team, billing and exit
 
 1. Owner invites teammates and picks roles.

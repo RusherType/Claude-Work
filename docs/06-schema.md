@@ -16,7 +16,7 @@ Tenant data is scoped by `workspace_id` and protected by RLS; shared reference d
 | `agent_runs` | Tenant | Model, prompt version, tool calls, tokens, cost | Service role only |
 | `quotes`, `quote_lines` | Tenant | Saved landed-cost calculations | Owner/admin/member |
 | `alerts`, `alert_items` | Tenant | Tariff-change notices and affected SKUs | Jobs (CD-061) |
-| `documents` | Tenant | Generated PDFs | Server (CD-070/071) |
+| `documents` | Tenant | Commercial invoices and classification sheets, as snapshots of confirmed data | `create_commercial_invoice` / `create_classification_sheet` / `delete_document` only (CD-070/071) |
 | `broker_orders` | Tenant | Paid verification requests | Server after payment (CD-080) |
 | `subscriptions` | Tenant | Stripe billing state | Service role only (webhooks) |
 | `api_keys` | Tenant | Hashed API keys | Server (CD-114) |
@@ -225,6 +225,44 @@ Tenant data is scoped by `workspace_id` and protected by RLS; shared reference d
     program. The calculator reads it as the engine's `column2Countries` and never treats `C2` as
     a program a line can claim. While no `C2` row is in force on the entry date, every quote
     is priced at General rates and marked `needs_review`, with a notice.
+
+- **Documents (CD-070/071, `0008_documents.sql`):**
+  - A document is a snapshot in `documents.meta`, built by the database from confirmed data, so
+    it can never carry a code nobody confirmed. Its PDF (and a sheet's CSV) is generated from
+    that snapshot on every download, so a download always matches the record. Nothing goes to
+    Storage: `storage_path` is unused and nullable (Flow E's "PDF saved to Storage" became this,
+    see docs/05-app-flow.md).
+  - `kind`, `title` (1–200 clean characters), `meta` (a JSON object of at most 2 MB),
+    `created_by` and `created_at` are `not null`. Invoice numbers are unique per workspace
+    (unique index on `meta->>'number'` for invoices).
+  - **Writes only through the functions below** (security definer; clients cannot insert, edit
+    or delete documents; each write is audited as `document.create` / `document.delete`).
+  - `create_classification_sheet(workspace)`: owners, admins and members of a live workspace.
+    Lists every product with a `confirmed` or `broker_verified` current US code (SKU, title,
+    description cut to 300 characters, code, origin, customs value and currency, status, who
+    confirmed it and the UTC date), sorted by SKU, then title. `meta` is
+    `{version: 1, market: 'US', lines, excluded}`, where `excluded` counts the products left out.
+  - `create_commercial_invoice(workspace, invoice, items)`: same roles. `invoice` is
+    `{number, date, currency, incoterm, shipper, consignee}` as the person typed it, checked like
+    the form (number one line of 1–40 characters, ISO date 2000–2100, ISO currency code,
+    Incoterms 2020, parties 1–600 clean characters with line breaks). `items` is 1–200
+    `{product_id, quantity (1–1,000,000), unit_value (up to 10 digits and 2 decimals)}`, each
+    product once. Every product must have a confirmed or broker-verified current US code and a
+    country of origin; the code, origin, title and SKU come from the database, never the caller.
+    `meta` is `{version: 1, number, date, currency, incoterm, shipper, consignee, lines}`; totals
+    are not stored but computed by `lib/tariff/money` when shown or printed.
+  - `delete_document(document)`: owners and admins of a live workspace.
+  - **Limits inside the functions** (they hold however they are called): 2,000 documents per
+    workspace (`document_limit`) and 60 per person per hour (`too_many_documents`). A sheet
+    holds at most 2,000 products (`too_many_lines`).
+  - **Errors:** 42501 not allowed; 22023 invalid input, the message naming the field
+    (`invalid_number`, `invalid_date`, `invalid_currency`, `invalid_incoterm`, `invalid_shipper`,
+    `invalid_consignee`, `invalid_items`); P0001 `nothing_confirmed`, `too_many_lines`,
+    `unconfirmed_product` / `missing_origin` (detail: the product ids), `duplicate_number`,
+    `document_limit`, `too_many_documents`.
+  - The confirmer's name is their profile name, else their email, cut to 200 characters.
+  - On the way back each snapshot is checked with Zod (`lib/documents/stored.ts`); one that does
+    not match is not shown or printed, but an owner or admin can still delete it.
 
 ## Tests
 

@@ -639,3 +639,25 @@ on desktop and mobile: price, stale figures, a formal entry going to review, a s
 exchange-rate clearing, a save refused after the data changed, save, PDF (and none without a
 session), the full paged list of quotes, and deleting a quote, including one whose saved data
 can't be shown.
+
+**CD-070 and CD-071 (documents), built.** Commercial invoices and classification sheets, from
+confirmed codes only (`0008_documents.sql`, `lib/documents`, `app/app/documents`):
+- **Database:** each document is a snapshot built by a security-definer function from confirmed
+  or broker-verified current US codes; the caller supplies only what a person types (invoice
+  number, date, currency, Incoterm, parties, quantities and unit values). Limits of 2,000
+  documents per workspace and 60 per person per hour; invoice numbers unique per workspace;
+  owners and admins delete; every write audited. 24 database tests.
+- **Downloads:** the PDF (both kinds) and the CSV (sheet) are generated from the snapshot on
+  every download, so they always match the record. This replaces Flow E's "PDF saved to Storage"
+  (docs/05-app-flow.md). Invoice totals come from `lib/tariff/money` (`invoiceTotals`); the PDF
+  writer is shared with quotes (`lib/pdf/writer.ts`). The largest allowed sheet (2,000 products,
+  every field at its maximum) and invoice (200 lines) print within the page, quickly.
+- **Screens:** Documents (confirmed and missing code counts with a review-queue link, both
+  document types, paged history), New commercial invoice (catalog search where products with only
+  a suggested code or no origin are listed with a link to fix them; parties, Incoterm and currency
+  start as the last invoice's), and the document page (preview, PDF, CSV, delete).
+- **Shared:** the catalog product search moved to `lib/catalog/product-search.ts` and paging to
+  `lib/paging.ts`, used by both the calculator and documents.
+- **Bug found by the new tests:** looking up a label or error code with `in` matched
+  `Object.prototype` names such as `toString`; both lookups now check own properties.
+- **Next:** CI, reviewer and security audit, then tick CD-070 and CD-071.
