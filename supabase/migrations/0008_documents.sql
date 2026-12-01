@@ -21,7 +21,8 @@ alter table documents
   alter column kind set not null,
   alter column title set not null,
   alter column meta set not null,
-  alter column created_by set not null;
+  alter column created_by set not null,
+  alter column created_at set not null;
 alter table documents add constraint documents_values check (
   char_length(title) between 1 and 200 and public.is_clean_text(title)
   and jsonb_typeof(meta) = 'object' and pg_column_size(meta) <= 2097152

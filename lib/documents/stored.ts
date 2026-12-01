@@ -9,6 +9,12 @@ const text = (max: number) => z.string().max(max);
 const optionalText = (max: number) => z.string().max(max).nullable();
 const code = z.string().regex(/^\d{10}$/);
 const confirmedStatus = z.enum(["confirmed", "broker_verified"]);
+
+/** How a document names the status of a code. */
+export const STATUS_WORDS = {
+  confirmed: "Confirmed",
+  broker_verified: "Broker verified",
+} as const;
 const money = z.string().regex(/^\d{1,10}(\.\d{1,2})?$/);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 

@@ -1,8 +1,7 @@
 /** CD-071: a classification sheet as CSV (spreadsheet formulas neutralised by toCsv). */
 import { toCsv } from "@/lib/catalog/csv";
 import { formatHtsCode } from "@/lib/catalog/listing";
-import { STATUS_WORDS } from "./pdf";
-import type { ClassificationSheet } from "./stored";
+import { STATUS_WORDS, type ClassificationSheet } from "./stored";
 
 export const SHEET_CSV_HEADER = [
   "SKU",

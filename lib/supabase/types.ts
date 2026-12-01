@@ -527,7 +527,7 @@ export type Database = {
       };
       documents: {
         Row: {
-          created_at: string | null;
+          created_at: string;
           created_by: string;
           id: string;
           kind: string;
@@ -538,7 +538,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
-          created_at?: string | null;
+          created_at?: string;
           created_by: string;
           id?: string;
           kind: string;
@@ -548,7 +548,7 @@ export type Database = {
           workspace_id: string;
         };
         Update: {
-          created_at?: string | null;
+          created_at?: string;
           created_by?: string;
           id?: string;
           kind?: string;

@@ -5,10 +5,19 @@ describe("documentFailure", () => {
   it("names the field the database refused", () => {
     expect(documentFailure({ code: "22023", message: "invalid_date" })).toEqual(
       {
-        message: "Check this field.",
+        message: "Use a date like 2026-12-01, between 2000 and 2100.",
         field: "date",
       },
     );
+    expect(
+      documentFailure({ code: "22023", message: "invalid_items" }),
+    ).toEqual({
+      message: "Check the products, their quantities and values.",
+      field: "items",
+    });
+    expect(
+      documentFailure({ code: "P0001", message: "duplicate_number" }).message,
+    ).toBe("This invoice number is already used. Choose another.");
     expect(
       documentFailure({ code: "P0001", message: "duplicate_number" }).field,
     ).toBe("number");
@@ -39,5 +48,9 @@ describe("documentFailure", () => {
     const f = documentFailure({ code: "XX000", message: "relation secret" });
     expect(f.message).not.toContain("secret");
     expect(documentFailure(null).message).toMatch(/problem on our side/);
+    expect(documentFailure({ message: "toString" })).toEqual({
+      message:
+        "Couldn't create the document because of a problem on our side. Try again.",
+    });
   });
 });

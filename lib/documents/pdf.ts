@@ -5,12 +5,11 @@
 import { formatHtsCode } from "@/lib/catalog/listing";
 import { LANDSCAPE, MARGIN, Writer, type Cell } from "@/lib/pdf/writer";
 import { formatMoney, invoiceTotals } from "@/lib/tariff/money";
-import type { ClassificationSheet, CommercialInvoice } from "./stored";
-
-export const STATUS_WORDS = {
-  confirmed: "Confirmed",
-  broker_verified: "Broker verified",
-} as const;
+import {
+  STATUS_WORDS,
+  type ClassificationSheet,
+  type CommercialInvoice,
+} from "./stored";
 
 const sheetColumns = (
   values: [string, string, string, string, string, string, string],

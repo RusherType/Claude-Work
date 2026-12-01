@@ -1,4 +1,5 @@
 /** CD-070/071: what to tell the person when the database refuses a document. */
+import { FIELD_MESSAGES } from "./schema";
 
 export type DocumentFailure = { message: string; field?: string };
 
@@ -22,8 +23,17 @@ export function documentFailure(
       message:
         "You can't create documents in this workspace. Ask an owner or admin about your role.",
     };
-  const field = error?.message ? FIELDS[error.message] : undefined;
-  if (field) return { message: "Check this field.", field };
+  const field =
+    error?.message && Object.hasOwn(FIELDS, error.message)
+      ? FIELDS[error.message]
+      : undefined;
+  if (field)
+    return {
+      message: Object.hasOwn(FIELD_MESSAGES, field)
+        ? FIELD_MESSAGES[field]
+        : "Check the products, their quantities and values.",
+      field,
+    };
   switch (error?.message) {
     case "nothing_confirmed":
       return {

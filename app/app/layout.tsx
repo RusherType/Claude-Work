@@ -61,6 +61,9 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
               <Link href="/app/landed-cost" className="text-sm">
                 Landed cost
               </Link>
+              <Link href="/app/documents" className="text-sm">
+                Documents
+              </Link>
               <Link href="/app/catalog/import" className="text-sm">
                 Import products
               </Link>

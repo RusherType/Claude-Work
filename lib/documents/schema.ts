@@ -63,3 +63,13 @@ export const invoiceInputSchema = z
     },
   );
 export type InvoiceInput = z.infer<typeof invoiceInputSchema>;
+
+/** What to say under each invoice field when it is refused (by the schema or the database). */
+export const FIELD_MESSAGES: Record<string, string> = {
+  number: "Enter an invoice number: one line, up to 40 characters.",
+  date: "Use a date like 2026-12-01, between 2000 and 2100.",
+  currency: "Choose a currency.",
+  incoterm: "Choose an Incoterm.",
+  shipper: "Enter the shipper's name and address, up to 600 characters.",
+  consignee: "Enter the consignee's name and address, up to 600 characters.",
+};

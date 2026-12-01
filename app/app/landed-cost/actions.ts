@@ -3,7 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { searchFilter } from "@/lib/catalog/listing";
+import {
+  productQuery,
+  QUERY_TOO_LONG,
+  searchCatalog,
+  type ProductHit,
+  type SearchResult,
+} from "@/lib/catalog/product-search";
 import { computeQuote, type ComputedQuote } from "@/lib/landed-cost/quote";
 import { quoteInputSchema, saveQuoteSchema } from "@/lib/landed-cost/schema";
 import { figuresDigest, totalsToStore } from "@/lib/landed-cost/stored";
@@ -14,16 +20,7 @@ import { getWorkspaceContext } from "@/lib/workspace";
 // JSON field; Zod checks it, and the server loads codes, rates, fees and programs itself, so no
 // number from the browser is trusted beyond quantities, unit values and the exchange rate.
 
-export type ProductHit = {
-  id: string;
-  title: string;
-  sku: string | null;
-  code: string | null;
-  status: string | null;
-  customsValue: string | null;
-  currency: string | null;
-  origin: string | null;
-};
+export type { ProductHit, SearchResult };
 
 export type CalcState =
   | { status: "idle" }
@@ -70,44 +67,13 @@ function fieldErrors(error: z.ZodError, prefix = ""): Record<string, string> {
   return out;
 }
 
-const searchSchema = z.string().max(100);
-
-export type SearchResult =
-  { ok: true; hits: ProductHit[] } | { ok: false; message: string };
-
 export async function searchProducts(query: string): Promise<SearchResult> {
-  const q = searchSchema.safeParse(query);
-  if (!q.success)
-    return { ok: false, message: "Search for at most 100 characters." };
+  const q = productQuery.safeParse(query);
+  if (!q.success) return { ok: false, message: QUERY_TOO_LONG };
   const s = await session();
   if (!s)
     return { ok: false, message: "Your session has ended. Sign in again." };
-  let request = s.supabase
-    .from("catalog_items")
-    .select(
-      "id, title, sku, code, status, customs_value::text, currency, origin_country",
-    )
-    .eq("workspace_id", s.ctx.workspace.id)
-    .order("title")
-    .limit(20);
-  const filter = searchFilter(q.data);
-  if (filter) request = request.or(filter);
-  const { data, error } = await request;
-  if (error || !data)
-    return { ok: false, message: "Couldn't search your catalog. Try again." };
-  return {
-    ok: true,
-    hits: data.map((r) => ({
-      id: r.id ?? "",
-      title: r.title ?? "",
-      sku: r.sku,
-      code: r.code,
-      status: r.status,
-      customsValue: r.customs_value,
-      currency: r.currency,
-      origin: r.origin_country,
-    })),
-  };
+  return searchCatalog(s.supabase, s.ctx.workspace.id, q.data);
 }
 
 export async function calculateQuote(
