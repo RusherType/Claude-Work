@@ -65,7 +65,7 @@ test.describe("documents", () => {
 
     await page.getByRole("link", { name: "Documents", exact: true }).click();
     await expect(
-      page.getByRole("heading", { name: "Documents" }),
+      page.getByRole("heading", { name: "Documents", exact: true }),
     ).toBeVisible();
     await expect(page.getByTestId("confirmed-count")).toHaveText(
       "2 products have a confirmed US code.",

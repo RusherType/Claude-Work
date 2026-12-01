@@ -661,3 +661,39 @@ confirmed codes only (`0008_documents.sql`, `lib/documents`, `app/app/documents`
 - **Bug found by the new tests:** looking up a label or error code with `in` matched
   `Object.prototype` names such as `toString`; both lookups now check own properties.
 - **Next:** CI, reviewer and security audit, then tick CD-070 and CD-071.
+
+**CD-070/071 review and security audit, round 1.** The reviewer asked for changes (the PDFs cut
+required fields) and the security audit failed on one High finding. All fixed except the items
+listed for later:
+- **PDFs print every stored field whole.** Table cells wrap (line breaks kept, words wrapped,
+  long words broken) instead of being cut; amounts are set smaller to fit, never cut; column
+  headings repeat on every page. The sheet's "Confirmed on" date has a column of its own (a
+  long email used to push it out), invoice amounts lose the currency suffix (it is in the header
+  and total) and get wider columns, the shipper no longer prints over the consignee, and the
+  invoice prints each product's description. Each wrapped cell is one draw call: the worst-case
+  sheet (2,000 lines, every field at its longest, 1,334 pages) takes about 2 s, down from 7.8 s.
+- **Parties at most 10 lines** (form and database), so both fit side by side on page 1.
+- **Security H1:** profile names had no length limit and were read once per sheet line, so a
+  multi-megabyte name cost minutes of database CPU. Names are now 1–200 characters with no
+  control or bidi-override characters (check constraint; sign-up and existing rows cleaned), cut
+  before trimming, and looked up once per person.
+- **Security M1:** the hourly limit now counts `document.create` audit rows (deleting no longer
+  resets it) and creates take a per-workspace advisory lock (parallel calls no longer all pass).
+- **Security M2:** someone who left the workspace shows as "A former member", not by email.
+- **Smaller:** products locked while an invoice is built, with a line-count check; a duplicate
+  number hit by two invoices at once maps to "already used"; impossible dates are
+  `invalid_date`; a delete is audited only when it deleted the row; the snapshot cap is 16 MB
+  (a 2,000-product sheet in 4-byte characters is about 10 MB, over the old 2 MB); snapshots are
+  read back counting characters as Postgres does; line errors stay with their product when lines
+  are removed; outdated codes say "Needs re-check"; the page shows descriptions in full; the
+  header nav wraps on phones (it made the page wider than the screen, which broke mobile clicks).
+- **Tests:** writer wrapping and amounts; every field printed whole with no "…"; the shipper kept
+  out of the consignee column; the database tests cover the name rules, former members, the
+  limits under deletes and in parallel, the invoice lock, two deletes at once, the workspace
+  limit, a deleted workspace and the largest 4-byte sheet. Each new rule was broken on purpose
+  and a test failed (7 of 7).
+- **Later:** per-user rate limits on the PDF/CSV downloads and on quotes, counting quote saves
+  from the audit log the same way (CD-104); a storage quota per plan (CD-091); look-alike
+  invoice numbers through direct calls (case, Unicode) are accepted as different.
+- **Migration note:** 0008 was amended during this ticket; it has not been released, so apply
+  it fresh.

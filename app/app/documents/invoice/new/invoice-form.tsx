@@ -29,6 +29,21 @@ const idle: DocState = { status: "idle" };
 const confirmed = (h: ProductHit) =>
   h.status === "confirmed" || h.status === "broker_verified";
 
+/** Why a product can't go on an invoice yet, by the status of its current code. */
+const NOT_CONFIRMED: Record<string, string> = {
+  suggested: "Suggested, not confirmed.",
+  outdated: "Needs re-check: the product changed.",
+  in_review: "In review.",
+  needs_answer: "Waiting for an answer.",
+  queued: "Queued for classification.",
+};
+function notConfirmed(h: ProductHit): string {
+  if (!h.code) return "No code yet.";
+  if (h.status && Object.hasOwn(NOT_CONFIRMED, h.status))
+    return NOT_CONFIRMED[h.status];
+  return "Not confirmed.";
+}
+
 export function InvoiceForm({
   defaults,
 }: {
@@ -53,6 +68,12 @@ export function InvoiceForm({
   const [searching, startSearch] = useTransition();
   const [state, action, pending] = useActionState(createInvoice, idle);
   const errors = (state.status === "error" ? state.errors : undefined) ?? {};
+  // Line errors are by position: show them only on the product that was there when sent.
+  const [sentIds, setSentIds] = useState<string[]>([]);
+  const lineError = (i: number, field: string) =>
+    sentIds[i] === lines[i]?.productId
+      ? errors[`items.${i}.${field}`]
+      : undefined;
 
   const payload = JSON.stringify({
     number,
@@ -184,7 +205,7 @@ export function InvoiceForm({
                   </span>
                   {!h.code || !confirmed(h) ? (
                     <span className="text-muted text-xs">
-                      {h.code ? "Suggested, not confirmed. " : "No code yet. "}
+                      {notConfirmed(h)}{" "}
                       <Link
                         href={`/app/catalog/${h.id}`}
                         className="text-brand underline"
@@ -250,7 +271,7 @@ export function InvoiceForm({
                     label={`Quantity of ${l.title}`}
                     shortLabel="Quantity"
                     value={l.quantity}
-                    error={errors[`items.${i}.quantity`]}
+                    error={lineError(i, "quantity")}
                     onChange={(v) => update(i, { quantity: v })}
                     inputMode="numeric"
                     width="w-36"
@@ -260,7 +281,7 @@ export function InvoiceForm({
                     label={`Value per item of ${l.title}, in ${currency}`}
                     shortLabel={`Value per item (${currency})`}
                     value={l.unitValue}
-                    error={errors[`items.${i}.unitValue`]}
+                    error={lineError(i, "unitValue")}
                     onChange={(v) => update(i, { unitValue: v })}
                     inputMode="decimal"
                     width="w-36"
@@ -297,6 +318,7 @@ export function InvoiceForm({
 
       <form
         action={action}
+        onSubmit={() => setSentIds(lines.map((l) => l.productId))}
         className="border-border bg-surface flex flex-col gap-4 rounded-lg border p-4"
         aria-labelledby="invoice-heading"
         noValidate
@@ -340,7 +362,7 @@ export function InvoiceForm({
           <Area
             id="shipper"
             label="Shipper / exporter"
-            help="Name and address, one item per line."
+            help="Name and address, at most 10 lines."
             value={shipper}
             onChange={setShipper}
             error={errors.shipper}
@@ -348,7 +370,7 @@ export function InvoiceForm({
           <Area
             id="consignee"
             label="Consignee"
-            help="Who receives the goods in the US."
+            help="Who receives the goods in the US, at most 10 lines."
             value={consignee}
             onChange={setConsignee}
             error={errors.consignee}

@@ -3,6 +3,7 @@ import {
   allocate,
   dec,
   Decimal,
+  formatAmount,
   formatMoney,
   formatUsd,
   invoiceTotals,
@@ -134,5 +135,10 @@ describe("formatMoney", () => {
     expect(formatMoney("1234.5", "EUR")).toBe("1,234.50 EUR");
     expect(formatMoney("0", "USD")).toBe("0.00 USD");
     expect(formatMoney("1234567.891", "INR")).toBe("1,234,567.89 INR");
+  });
+
+  it("formats the largest invoice amounts exactly, without a currency", () => {
+    expect(formatAmount("9999999999990000")).toBe("9,999,999,999,990,000.00");
+    expect(formatAmount("999.5")).toBe("999.50");
   });
 });

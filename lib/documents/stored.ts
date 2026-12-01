@@ -5,8 +5,11 @@
  */
 import { z } from "zod";
 
-const text = (max: number) => z.string().max(max);
-const optionalText = (max: number) => z.string().max(max).nullable();
+/** Postgres counts characters (code points); JavaScript's length counts UTF-16 units. */
+const codePoints = (s: string) => Array.from(s).length;
+const text = (max: number) =>
+  z.string().refine((s) => s.length <= max || codePoints(s) <= max);
+const optionalText = (max: number) => text(max).nullable();
 const code = z.string().regex(/^\d{10}$/);
 const confirmedStatus = z.enum(["confirmed", "broker_verified"]);
 

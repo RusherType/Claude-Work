@@ -27,6 +27,20 @@ describe("readDocument", () => {
     expect(readDocument("classification_sheet", sheet([line]))).not.toBeNull();
   });
 
+  it("counts characters as the database does, so long non-Latin text is still readable", () => {
+    // 500 characters, 1,000 UTF-16 units: the most the database allows in a title.
+    const title = "😀".repeat(500);
+    expect(
+      readDocument("classification_sheet", sheet([sheetLine({ title })])),
+    ).not.toBeNull();
+    expect(
+      readDocument(
+        "classification_sheet",
+        sheet([sheetLine({ title: `${title}x` })]),
+      ),
+    ).toBeNull();
+  });
+
   it("refuses anything with another shape, so nothing unknown is rendered", () => {
     expect(readDocument("classification_sheet", {})).toBeNull();
     expect(readDocument("classification_sheet", invoice())).toBeNull();

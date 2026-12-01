@@ -29,6 +29,13 @@ const day = z.iso
     "Use a date between 2000 and 2100.",
   );
 
+/** At most this many lines per party, so both fit side by side on the PDF's first page. */
+export const MAX_PARTY_LINES = 10;
+const party = text(600).refine(
+  (s) => s.split(/\r\n|\r|\n/).length <= MAX_PARTY_LINES,
+  `At most ${MAX_PARTY_LINES} lines.`,
+);
+
 export const invoiceItemSchema = z.object({
   productId: z.uuid(),
   quantity: z.coerce
@@ -48,8 +55,8 @@ export const invoiceInputSchema = z
     date: day,
     currency: z.string().refine(isCurrencyCode, "Choose a currency."),
     incoterm: z.enum(INCOTERMS, "Choose an Incoterm."),
-    shipper: text(600),
-    consignee: text(600),
+    shipper: party,
+    consignee: party,
     items: z
       .array(invoiceItemSchema)
       .min(1, "Add at least one product.")
@@ -70,6 +77,8 @@ export const FIELD_MESSAGES: Record<string, string> = {
   date: "Use a date like 2026-12-01, between 2000 and 2100.",
   currency: "Choose a currency.",
   incoterm: "Choose an Incoterm.",
-  shipper: "Enter the shipper's name and address, up to 600 characters.",
-  consignee: "Enter the consignee's name and address, up to 600 characters.",
+  shipper:
+    "Enter the shipper's name and address: up to 600 characters on at most 10 lines.",
+  consignee:
+    "Enter the consignee's name and address: up to 600 characters on at most 10 lines.",
 };

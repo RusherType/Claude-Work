@@ -18,7 +18,8 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
   return (
     <div className="flex min-h-full flex-1 flex-col">
       <header className="border-border bg-surface flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
-        <div className="flex items-center gap-4">
+        {/* Wraps on a phone: the links must never make the page wider than the screen. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
           <Link href="/app" className="text-brand text-sm font-semibold">
             ClearDuty
           </Link>

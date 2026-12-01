@@ -232,7 +232,8 @@ Tenant data is scoped by `workspace_id` and protected by RLS; shared reference d
     that snapshot on every download, so a download always matches the record. Nothing goes to
     Storage: `storage_path` is unused and nullable (Flow E's "PDF saved to Storage" became this,
     see docs/05-app-flow.md).
-  - `kind`, `title` (1–200 clean characters), `meta` (a JSON object of at most 2 MB),
+  - `kind`, `title` (1–200 clean characters), `meta` (a JSON object of at most 16 MB, above the
+    largest snapshot the functions build: about 10 MB for 2,000 lines of 4-byte characters),
     `created_by` and `created_at` are `not null`. Invoice numbers are unique per workspace
     (unique index on `meta->>'number'` for invoices).
   - **Writes only through the functions below** (security definer; clients cannot insert, edit
@@ -245,22 +246,34 @@ Tenant data is scoped by `workspace_id` and protected by RLS; shared reference d
   - `create_commercial_invoice(workspace, invoice, items)`: same roles. `invoice` is
     `{number, date, currency, incoterm, shipper, consignee}` as the person typed it, checked like
     the form (number one line of 1–40 characters, ISO date 2000–2100, ISO currency code,
-    Incoterms 2020, parties 1–600 clean characters with line breaks). `items` is 1–200
+    Incoterms 2020, parties 1–600 clean characters on at most 10 lines, so both fit side by side
+    on the PDF's first page). `items` is 1–200
     `{product_id, quantity (1–1,000,000), unit_value (up to 10 digits and 2 decimals)}`, each
     product once. Every product must have a confirmed or broker-verified current US code and a
     country of origin; the code, origin, title and SKU come from the database, never the caller.
+    The products are locked (`for share`) from the checks until the invoice is saved, so an edit
+    can't make a line drop out; an invoice with fewer lines than items is refused.
     `meta` is `{version: 1, number, date, currency, incoterm, shipper, consignee, lines}`; totals
     are not stored but computed by `lib/tariff/money` when shown or printed.
-  - `delete_document(document)`: owners and admins of a live workspace.
+  - `delete_document(document)`: owners and admins of a live workspace; audited only when it
+    deleted the row (two people deleting at once record one delete).
   - **Limits inside the functions** (they hold however they are called): 2,000 documents per
-    workspace (`document_limit`) and 60 per person per hour (`too_many_documents`). A sheet
-    holds at most 2,000 products (`too_many_lines`).
+    workspace (`document_limit`) and 60 per person per hour (`too_many_documents`), counted from
+    `document.create` audit rows so deleting does not reset it. Creates in one workspace take a
+    transaction advisory lock first, so parallel calls can't all pass the counts. A sheet holds
+    at most 2,000 products (`too_many_lines`).
   - **Errors:** 42501 not allowed; 22023 invalid input, the message naming the field
     (`invalid_number`, `invalid_date`, `invalid_currency`, `invalid_incoterm`, `invalid_shipper`,
     `invalid_consignee`, `invalid_items`); P0001 `nothing_confirmed`, `too_many_lines`,
     `unconfirmed_product` / `missing_origin` (detail: the product ids), `duplicate_number`,
     `document_limit`, `too_many_documents`.
-  - The confirmer's name is their profile name, else their email, cut to 200 characters.
+  - The confirmer's name is their profile name, else their email, while they are a member of
+    the workspace, and "A former member" once they have left (as the product page shows them).
+    Each person is looked up once per sheet.
+  - **Profile names** (`profiles.full_name`) are 1–200 characters, not blank, with no control or
+    bidirectional-override characters (`is_valid_profile_name`, a check constraint). Sign-up
+    cleans the name the identity provider sends (`clean_profile_name`); existing names were
+    cleaned the same way.
   - On the way back each snapshot is checked with Zod (`lib/documents/stored.ts`); one that does
     not match is not shown or printed, but an owner or admin can still delete it.
 

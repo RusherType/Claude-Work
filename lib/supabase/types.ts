@@ -1534,6 +1534,7 @@ export type Database = {
         Args: { p_user: string; p_workspace: string };
         Returns: undefined;
       };
+      clean_profile_name: { Args: { p_name: string }; Returns: string };
       confirm_classification: {
         Args: {
           p_classification: string;
@@ -1542,7 +1543,10 @@ export type Database = {
         };
         Returns: string;
       };
-      confirmer_name: { Args: { p_user: string }; Returns: string };
+      confirmer_name: {
+        Args: { p_user: string; p_workspace: string };
+        Returns: string;
+      };
       create_classification_sheet: {
         Args: { p_workspace: string };
         Returns: string;
@@ -1608,6 +1612,7 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: boolean;
       };
+      is_valid_profile_name: { Args: { p_name: string }; Returns: boolean };
       match_rulings: {
         Args: { hts_prefix?: string; k?: number; query_embedding: string };
         Returns: {

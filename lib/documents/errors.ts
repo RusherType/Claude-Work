@@ -34,6 +34,9 @@ export function documentFailure(
         : "Check the products, their quantities and values.",
       field,
     };
+  // Two invoices with the same number at once: the unique index refuses the second.
+  if (error?.code === "23505")
+    return documentFailure({ message: "duplicate_number" });
   switch (error?.message) {
     case "nothing_confirmed":
       return {

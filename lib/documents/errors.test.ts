@@ -26,6 +26,15 @@ describe("documentFailure", () => {
     ).toBe("items");
   });
 
+  it("reports two invoices saved with one number at once as a used number", () => {
+    expect(
+      documentFailure({ code: "23505", message: "duplicate key value" }),
+    ).toEqual({
+      message: "This invoice number is already used. Choose another.",
+      field: "number",
+    });
+  });
+
   it("explains roles, sessions and limits", () => {
     expect(documentFailure({ code: "42501", message: "x" }).message).toMatch(
       /owner or admin/,

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readDocument } from "@/lib/documents/stored";
 import { connect, describeDb, signInAs, type DbError } from "./helpers";
 
 // CD-070/071: documents are built by the database from confirmed codes, as real users. Every
@@ -342,12 +343,16 @@ describeDb("documents (live database)", () => {
       [{ number: "A\nB" }, "invalid_number"],
       [{ date: "01/12/2026" }, "invalid_date"],
       [{ date: "1999-12-31" }, "invalid_date"],
+      [{ date: "2026-02-30" }, "invalid_date"],
       [{ currency: "usd" }, "invalid_currency"],
       [{ incoterm: "XYZ" }, "invalid_incoterm"],
       [{ incoterm: null }, "invalid_incoterm"],
       [{ shipper: "   " }, "invalid_shipper"],
       [{ shipper: "bad\u0001text" }, "invalid_shipper"],
       [{ consignee: "x".repeat(601) }, "invalid_consignee"],
+      // At most 10 lines a party, so both fit side by side on the PDF's first page.
+      [{ shipper: Array(11).fill("Line").join("\n") }, "invalid_shipper"],
+      [{ consignee: Array(11).fill("Line").join("\r\n") }, "invalid_consignee"],
     ] as [Record<string, unknown>, string][])(
       "refuses %j as %s",
       (over, message) =>
@@ -359,6 +364,54 @@ describeDb("documents (live database)", () => {
           });
         }),
     );
+
+    it("accepts parties of 10 lines", () =>
+      scenario(async () => {
+        const p = await product("A-1", "confirmed");
+        const ten = Array.from({ length: 10 }, (_, i) => `Line ${i}`).join(
+          "\n",
+        );
+        await as(user.member, async () => {
+          const { id, error } = await invoice([item(p)], {
+            shipper: ten,
+            consignee: ten,
+          });
+          expect(error).toBeUndefined();
+          expect((await meta(id)).meta.shipper).toBe(ten);
+        });
+      }));
+
+    it("holds its products until saved, so an edit can't make a line drop out", async () => {
+      // Committed, so a second connection sees the product.
+      const p = randomUUID();
+      await db.query(
+        `insert into products (id, workspace_id, sku, title, origin_country) values ($1, $2, 'LOCK-1', 'Lock', 'CN')`,
+        [p, ws],
+      );
+      await db.query(
+        `insert into classifications (workspace_id, product_id, code, status, confirmed_at)
+         values ($1, $2, '6109100012', 'confirmed', now())`,
+        [ws, p],
+      );
+      const other = await connect();
+      try {
+        await scenario(async () => {
+          await as(user.member, async () => {
+            expect((await invoice([item(p)])).error).toBeUndefined();
+          });
+          // While the invoice's transaction is open, an edit of its product waits.
+          await other.query("set lock_timeout = '300ms'");
+          await expect(
+            other.query("update products set title = 'Edited' where id = $1", [
+              p,
+            ]),
+          ).rejects.toMatchObject({ code: "55P03" });
+        });
+      } finally {
+        await other.end();
+        await db.query("delete from products where id = $1", [p]);
+      }
+    });
 
     it("refuses bad items", () =>
       scenario(async () => {
@@ -392,6 +445,78 @@ describeDb("documents (live database)", () => {
           await as(uid, async () => {
             expect((await invoice([item(p)])).error?.code).toBe("42501");
           });
+      }));
+  });
+
+  describe("who confirmed a code", () => {
+    it("is named while a member, and only as a former member once they have left", () =>
+      scenario(async () => {
+        await product("A-1", "confirmed");
+        await db.query(
+          "delete from memberships where workspace_id = $1 and user_id = $2",
+          [ws, user.member],
+        );
+        await as(user.owner, async () => {
+          const { id, error } = await sheet();
+          expect(error).toBeUndefined();
+          expect((await meta(id)).meta.lines[0].confirmed_by).toBe(
+            "A former member",
+          );
+        });
+      }));
+
+    it("has a bounded profile name, and sign-up cleans the one it is given", () =>
+      scenario(async () => {
+        for (const bad of [
+          "x".repeat(201),
+          "Line\nbreak",
+          "Tab\tname",
+          "Bidi \u202Eeman",
+          "   ",
+          "\u00a0\u3000",
+        ])
+          await as(user.member, async () => {
+            const { error } = await call(
+              "update profiles set full_name = $1 where id = $2",
+              [bad, user.member],
+            );
+            expect(error?.code, JSON.stringify(bad)).toBe("23514");
+          });
+        await as(user.member, async () => {
+          expect(
+            (
+              await call("update profiles set full_name = $1 where id = $2", [
+                "Mina Member-Ng",
+                user.member,
+              ])
+            ).error,
+          ).toBeUndefined();
+        });
+        const fresh = randomUUID();
+        await db.query(
+          `insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
+           values ($1, $2, now(), $3)`,
+          [
+            fresh,
+            `fresh-${fresh.slice(0, 8)}@test.local`,
+            JSON.stringify({ full_name: ` Ana\u202E ${"y".repeat(300)}` }),
+          ],
+        );
+        const { rows } = await db.query(
+          "select full_name from profiles where id = $1",
+          [fresh],
+        );
+        // The override became a space; cut to 200 with the leading space, then trimmed.
+        expect(rows[0].full_name).toBe(`Ana  ${"y".repeat(194)}`);
+        await db.query(
+          `insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
+           values ($1, $2, now(), $3)`,
+          [
+            randomUUID(),
+            `blank-${fresh.slice(0, 8)}@test.local`,
+            JSON.stringify({ full_name: "\n\t" }),
+          ],
+        );
       }));
   });
 
@@ -449,22 +574,189 @@ describeDb("documents (live database)", () => {
         ]);
       }));
 
-    it("limits a person to 60 documents an hour", () =>
+    it("records one delete when two people delete a document at once", async () => {
+      const doc = randomUUID();
+      await db.query(
+        `insert into documents (id, workspace_id, kind, title, meta, created_by)
+         values ($1, $2, 'classification_sheet', 'Twice', '{}', $3)`,
+        [doc, ws, user.owner],
+      );
+      const first = await connect();
+      const second = await connect();
+      try {
+        await first.query("begin");
+        await signInAs(first, user.owner);
+        await first.query("select delete_document($1)", [doc]);
+        // The second sees the row (not yet committed away) and waits for its lock.
+        await second.query("begin");
+        await signInAs(second, user.owner);
+        const late = second.query("select delete_document($1)", [doc]).then(
+          () => null,
+          (e: DbError) => e.code,
+        );
+        await new Promise((r) => setTimeout(r, 200));
+        await first.query("commit");
+        expect(await late).toBe("42501");
+        await second.query("rollback");
+        const audit = await db.query(
+          "select count(*)::int as n from audit_log where entity_id = $1 and action = 'document.delete'",
+          [doc],
+        );
+        expect(audit.rows[0].n).toBe(1);
+      } finally {
+        await first.end();
+        await second.end();
+        await db.query("delete from audit_log where entity_id = $1", [doc]);
+        await db.query("delete from documents where id = $1", [doc]);
+      }
+    });
+
+    it("can't be deleted once the workspace is deleted", () =>
       scenario(async () => {
         await product("A-1", "confirmed");
+        let id: string | undefined;
+        await as(user.member, async () => {
+          id = (await sheet()).id;
+        });
+        await db.query(
+          "update workspaces set deleted_at = now() where id = $1",
+          [ws],
+        );
+        await as(user.owner, async () => {
+          expect(
+            (await call("select delete_document($1) as id", [id])).error?.code,
+          ).toBe("42501");
+        });
+      }));
+
+    it("limits a workspace to 2,000 documents", () =>
+      scenario(async () => {
+        await product("A-1", "confirmed");
+        // Made long ago, by someone else: only the workspace limit applies.
         await db.query(
           `insert into documents (workspace_id, kind, title, meta, created_by, created_at)
-           select $1, 'classification_sheet', 'Old', '{}', $2, now() - interval '10 minutes'
-           from generate_series(1, 60)`,
-          [ws, user.member],
+           select $1, 'classification_sheet', 'Old', '{}', $2, now() - interval '2 days'
+           from generate_series(1, 2000)`,
+          [ws, user.owner],
         );
         await as(user.member, async () => {
-          expect((await sheet()).error?.message).toBe("too_many_documents");
+          expect((await sheet()).error?.message).toBe("document_limit");
         });
-        await as(user.owner, async () => {
+        await db.query(
+          "delete from documents where id = (select id from documents where workspace_id = $1 limit 1)",
+          [ws],
+        );
+        await as(user.member, async () => {
           expect((await sheet()).error).toBeUndefined();
         });
       }));
+
+    it(
+      "stores and reads back the largest sheet, in 4-byte characters",
+      () =>
+        scenario(async () => {
+          const e = "\u{1F600}"; // 😀: 4 bytes in UTF-8, 2 UTF-16 units
+          await db.query(
+            "update profiles set full_name = repeat($2, 200) where id = $1",
+            [user.member, e],
+          );
+          await db.query(
+            `with p as (
+             insert into products (workspace_id, sku, title, description, origin_country,
+               customs_value, currency)
+             select $1, left(g || repeat($2, 100), 100), left(g || repeat($2, 500), 500),
+               repeat($2, 400), 'CN', 9999999999.99, 'USD'
+             from generate_series(1, 2000) g
+             returning id)
+           insert into classifications (workspace_id, product_id, code, status, confirmed_by,
+             confirmed_at)
+           select $1, id, '6109100012', 'confirmed', $3, now() from p`,
+            [ws, e, user.member],
+          );
+          let id: string | undefined;
+          await as(user.member, async () => {
+            const made = await sheet();
+            expect(made.error).toBeUndefined();
+            id = made.id;
+          });
+          const { rows } = await db.query(
+            "select kind, meta, octet_length(meta::text) as size from documents where id = $1",
+            [id],
+          );
+          // Over the old 2 MB cap (review finding; the check sees it uncompressed), under 16 MB.
+          expect(Number(rows[0].size)).toBeGreaterThan(2 * 1024 * 1024);
+          const read = readDocument(rows[0].kind, rows[0].meta);
+          expect(read?.kind).toBe("classification_sheet");
+          if (read?.kind === "classification_sheet") {
+            expect(read.sheet.lines).toHaveLength(2000);
+            expect(Array.from(read.sheet.lines[0].title)).toHaveLength(500);
+            expect(
+              Array.from(read.sheet.lines[0].confirmed_by ?? ""),
+            ).toHaveLength(200);
+          }
+        }),
+      60_000,
+    );
+
+    it("limits a person to 60 documents an hour, whatever they delete", () =>
+      scenario(async () => {
+        await product("A-1", "confirmed");
+        // 59 made in the last hour (counted from the audit log), and one more now.
+        await db.query(
+          `insert into audit_log (workspace_id, actor_id, action, entity, created_at)
+           select $1, $2, 'document.create', 'document', now() - interval '10 minutes'
+           from generate_series(1, 59)`,
+          [ws, user.owner],
+        );
+        let id: string | undefined;
+        await as(user.owner, async () => {
+          const made = await sheet();
+          expect(made.error).toBeUndefined();
+          id = made.id;
+          // Deleting it does not give the 60th back (security audit M1).
+          expect(
+            (await call("select delete_document($1) as id", [id])).error,
+          ).toBeUndefined();
+          expect((await sheet()).error?.message).toBe("too_many_documents");
+        });
+        await as(user.member, async () => {
+          expect((await sheet()).error).toBeUndefined();
+        });
+      }));
+
+    it("makes creates in one workspace wait for each other, so the limits hold in parallel", async () => {
+      const p = randomUUID();
+      await db.query(
+        `insert into products (id, workspace_id, sku, title, origin_country) values ($1, $2, 'PAR-1', 'Par', 'CN')`,
+        [p, ws],
+      );
+      await db.query(
+        `insert into classifications (workspace_id, product_id, code, status, confirmed_at)
+         values ($1, $2, '6109100012', 'confirmed', now())`,
+        [ws, p],
+      );
+      const other = await connect();
+      try {
+        await scenario(async () => {
+          await as(user.member, async () => {
+            expect((await sheet()).error).toBeUndefined();
+          });
+          await other.query("begin");
+          try {
+            await signInAs(other, user.owner);
+            await other.query("set local lock_timeout = '300ms'");
+            await expect(
+              other.query("select create_classification_sheet($1)", [ws]),
+            ).rejects.toMatchObject({ code: "55P03" });
+          } finally {
+            await other.query("rollback");
+          }
+        });
+      } finally {
+        await other.end();
+        await db.query("delete from products where id = $1", [p]);
+      }
+    });
 
     it("grants nothing to anonymous callers and keeps the helpers internal", async () => {
       for (const [fn, signedIn] of [
@@ -472,7 +764,8 @@ describeDb("documents (live database)", () => {
         ["create_commercial_invoice(uuid, jsonb, jsonb)", true],
         ["delete_document(uuid)", true],
         ["check_document_limits(uuid, uuid)", false],
-        ["confirmer_name(uuid)", false],
+        ["confirmer_name(uuid, uuid)", false],
+        ["clean_profile_name(text)", false],
       ] as [string, boolean][]) {
         const { rows } = await db.query(
           `select has_function_privilege('anon', $1, 'execute') as anon,

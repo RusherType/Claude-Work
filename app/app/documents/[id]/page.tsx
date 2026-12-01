@@ -150,7 +150,7 @@ function SheetView({ sheet }: { sheet: ClassificationSheet }) {
                 <td className={td}>
                   {l.title}
                   {l.description && (
-                    <p className="text-muted line-clamp-2 text-xs">
+                    <p className="text-muted text-xs break-words">
                       {l.description}
                     </p>
                   )}
@@ -229,10 +229,17 @@ function InvoiceView({ invoice }: { invoice: CommercialInvoice }) {
                       {l.sku}
                     </span>
                   )}
+                  {l.description && (
+                    <p className="text-muted text-xs break-words">
+                      {l.description}
+                    </p>
+                  )}
                 </td>
                 <td className={`${td} font-mono`}>{formatHtsCode(l.code)}</td>
                 <td className={td}>{l.origin}</td>
-                <td className={`${td} text-right`}>{l.quantity}</td>
+                <td className={`${td} text-right`}>
+                  {l.quantity.toLocaleString("en-US")}
+                </td>
                 <td className={`${td} text-right`}>{money(l.unit_value)}</td>
                 <td className={`${td} text-right`}>{money(totals.lines[i])}</td>
               </tr>

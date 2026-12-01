@@ -92,9 +92,14 @@ export function invoiceTotals(
 }
 
 /** "1234.5", "EUR" -> "1,234.50 EUR": any currency, for documents (no symbol guessing). */
-export function formatMoney(amount: string, currency: string): string {
+/** An amount to two places with thousands separators, without a currency: "1,234.50". */
+export function formatAmount(amount: string): string {
   const [int, frac] = usd(dec(amount, "amount")).split(".");
-  return `${int.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${frac} ${currency}`;
+  return `${int.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${frac}`;
+}
+
+export function formatMoney(amount: string, currency: string): string {
+  return `${formatAmount(amount)} ${currency}`;
 }
 
 export function sum(values: Decimal[]): Decimal {

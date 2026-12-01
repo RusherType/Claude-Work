@@ -1,8 +1,12 @@
 /**
  * A small text layout on top of pdf-lib, shared by quote and document PDFs. Standard fonts only
  * encode WinAnsi, so other characters become "?" (embedding a Unicode font is a follow-up for
- * non-Latin product titles). Every string is cut before it is measured, so the work per line is
- * bounded whatever the data holds.
+ * non-Latin product titles). Every string is cut to a bounded length before it is measured, so
+ * the work per line is bounded whatever the data holds.
+ *
+ * `line`/`row`/`text` print one line, cut with "…" to fit (quotes). `cells` prints a table row
+ * whose cells wrap onto as many lines as they need, so documents print every character the record
+ * holds; amounts are never wrapped or cut, but set smaller until they fit.
  */
 import {
   PDFDocument,
@@ -51,12 +55,24 @@ export type Cell = {
   x: number;
   width: number;
   align?: "left" | "right";
+  /** An amount: kept on one line and set smaller until it fits, never cut. */
+  shrink?: boolean;
 };
+
+/** Wrapping considers at most this many characters of a cell (stored fields are shorter). */
+export const MAX_CELL_CHARS = 2000;
+/** An amount longer than this is not a stored amount; it is cut before it is measured. */
+const MAX_AMOUNT_CHARS = 60;
+/** The smallest size an amount is set at. */
+const MIN_AMOUNT_SIZE = 4;
 
 export class Writer {
   page: PDFPage;
   y: number;
   readonly width: number;
+  /** Drawn at the top of every page added from now on (a table's column headings). */
+  private header: (() => void) | null = null;
+  private drawingHeader = false;
 
   private constructor(
     private doc: PDFDocument,
@@ -86,7 +102,25 @@ export class Writer {
     if (this.y - height < MARGIN) {
       this.page = this.doc.addPage(this.size);
       this.y = this.size[1] - MARGIN;
+      if (this.header && !this.drawingHeader) {
+        this.drawingHeader = true;
+        try {
+          this.header();
+        } finally {
+          this.drawingHeader = false;
+        }
+      }
     }
+  }
+
+  /** Repeat `draw` (column headings) at the top of each new page; null stops it. */
+  repeatOnNewPage(draw: (() => void) | null) {
+    this.header = draw;
+  }
+
+  /** The height a page has for content, between the margins. */
+  get pageHeight() {
+    return this.size[1] - 2 * MARGIN;
   }
 
   /** `text` cut (with "…") to fit `width`: bisection on a bounded prefix. */
@@ -142,29 +176,119 @@ export class Writer {
     this.down(size + 5);
   }
 
-  /** One table row: each cell cut to its column, then move down. */
+  /**
+   * `text` as lines that fit `width`: line breaks kept, words wrapped at spaces, a word longer
+   * than the line broken. One pass over the characters, adding up each glyph's width (kerning in
+   * the standard fonts only tightens text, so a line is never wider than measured here).
+   */
+  wrap(text: string, size: number, bold: boolean, width: number): string[] {
+    const font = bold ? this.bold : this.font;
+    const advances = new Map<string, number>();
+    const advance = (ch: string) => {
+      let a = advances.get(ch);
+      if (a === undefined) {
+        a = font.widthOfTextAtSize(ch, size);
+        advances.set(ch, a);
+      }
+      return a;
+    };
+    const lines: string[] = [];
+    for (const paragraph of text.slice(0, MAX_CELL_CHARS).split(/\r\n|\r|\n/)) {
+      // pdfText leaves only single-unit WinAnsi characters, so indexes are characters.
+      const chars = pdfText(paragraph).trimEnd();
+      let start = 0;
+      if (chars === "") lines.push("");
+      while (start < chars.length) {
+        let used = 0;
+        let i = start;
+        let space = -1;
+        // Take characters while they fit (always at least one, so every line advances).
+        while (i < chars.length) {
+          const a = advance(chars[i]);
+          if (used + a > width && i > start) break;
+          if (chars[i] === " ") space = i;
+          used += a;
+          i++;
+        }
+        // Break at the space that overflowed, else after the last space taken, else mid-word.
+        const end =
+          i >= chars.length || chars[i] === " " || space <= start ? i : space;
+        lines.push(chars.slice(start, end).trimEnd());
+        start = end;
+        while (chars[start] === " ") start++;
+      }
+    }
+    return lines;
+  }
+
+  /** The size at which `text` fits `width` on one line: `size`, or smaller. */
+  private amountSize(text: string, size: number, bold: boolean, width: number) {
+    const w = (bold ? this.bold : this.font).widthOfTextAtSize(text, size);
+    if (w <= width) return size;
+    return Math.max(MIN_AMOUNT_SIZE, Math.floor((size * width * 10) / w) / 10);
+  }
+
+  /**
+   * One table row: each cell wrapped to its column (amounts set smaller instead), the row as tall
+   * as its tallest cell, on a new page when it does not fit. Then move down.
+   */
   cells(
     cells: Cell[],
     opts: { size?: number; bold?: boolean; grey?: boolean } = {},
   ) {
     const size = opts.size ?? 9;
+    const leading = size + 3;
     const font = opts.bold ? this.bold : this.font;
-    this.room(size + 4);
-    for (const c of cells) {
-      const t = this.fit(c.text, size, !!opts.bold, c.width);
-      const x =
-        MARGIN +
-        c.x +
-        (c.align === "right" ? c.width - font.widthOfTextAtSize(t, size) : 0);
-      this.page.drawText(t, {
-        x,
-        y: this.y - size,
-        size,
-        font,
-        color: opts.grey ? GREY : INK,
-      });
+    const laid = cells.map((c) => {
+      if (c.shrink) {
+        const t = pdfText(c.text.slice(0, MAX_AMOUNT_CHARS));
+        return {
+          c,
+          lines: [t],
+          size: this.amountSize(t, size, !!opts.bold, c.width),
+        };
+      }
+      return { c, lines: this.wrap(c.text, size, !!opts.bold, c.width), size };
+    });
+    // A row never needs more than a page (the fields stored are far shorter); cut only if so.
+    const maxLines = Math.floor((this.pageHeight - 4 * leading) / leading);
+    for (const l of laid)
+      if (l.lines.length > maxLines) {
+        l.lines = l.lines.slice(0, maxLines);
+        l.lines[maxLines - 1] = this.fit(
+          `${l.lines[maxLines - 1]}…`,
+          size,
+          !!opts.bold,
+          l.c.width,
+        );
+      }
+    const height = Math.max(1, ...laid.map((l) => l.lines.length)) * leading;
+    this.room(height + 1);
+    const color = opts.grey ? GREY : INK;
+    for (const { c, lines, size: s } of laid) {
+      if (c.align === "right") {
+        lines.forEach((t, i) =>
+          this.page.drawText(t, {
+            x: MARGIN + c.x + c.width - font.widthOfTextAtSize(t, s),
+            y: this.y - size - i * leading,
+            size: s,
+            font,
+            color,
+          }),
+        );
+      } else if (lines.some((t) => t !== "")) {
+        // One call for the whole cell: the lines hold no line breaks of their own (pdfText).
+        this.page.drawText(lines.join("\n"), {
+          x: MARGIN + c.x,
+          y: this.y - size,
+          lineHeight: leading,
+          size: s,
+          font,
+          color,
+        });
+      }
     }
-    this.down(size + 4);
+    this.down(height + 1);
   }
 
   text(

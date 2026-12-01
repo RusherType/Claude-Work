@@ -38,6 +38,15 @@ describe("invoiceInputSchema", () => {
     expect(fieldErrors({ incoterm: "DDU" })).toEqual(["incoterm"]);
     expect(fieldErrors({ shipper: " " })).toEqual(["shipper"]);
     expect(fieldErrors({ consignee: "x".repeat(601) })).toEqual(["consignee"]);
+    const lines = (n: number) =>
+      Array.from({ length: n }, (_, i) => `Line ${i}`);
+    expect(fieldErrors({ shipper: lines(10).join("\n") })).toEqual([]);
+    expect(fieldErrors({ shipper: lines(11).join("\r\n") })).toEqual([
+      "shipper",
+    ]);
+    expect(fieldErrors({ consignee: lines(11).join("\n") })).toEqual([
+      "consignee",
+    ]);
   });
 
   it("checks every line", () => {
