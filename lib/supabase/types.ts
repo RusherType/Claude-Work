@@ -528,30 +528,33 @@ export type Database = {
       documents: {
         Row: {
           created_at: string | null;
-          created_by: string | null;
+          created_by: string;
           id: string;
-          kind: string | null;
-          meta: Json | null;
-          storage_path: string;
+          kind: string;
+          meta: NonNullable<Json>;
+          storage_path: string | null;
+          title: string;
           workspace_id: string;
         };
         ComputedFields: never;
         Insert: {
           created_at?: string | null;
-          created_by?: string | null;
+          created_by: string;
           id?: string;
-          kind?: string | null;
-          meta?: Json | null;
-          storage_path: string;
+          kind: string;
+          meta: NonNullable<Json>;
+          storage_path?: string | null;
+          title: string;
           workspace_id: string;
         };
         Update: {
           created_at?: string | null;
-          created_by?: string | null;
+          created_by?: string;
           id?: string;
-          kind?: string | null;
-          meta?: Json | null;
-          storage_path?: string;
+          kind?: string;
+          meta?: NonNullable<Json>;
+          storage_path?: string | null;
+          title?: string;
           workspace_id?: string;
         };
         Relationships: [
@@ -1527,12 +1530,25 @@ export type Database = {
           value: string;
         }[];
       };
+      check_document_limits: {
+        Args: { p_user: string; p_workspace: string };
+        Returns: undefined;
+      };
       confirm_classification: {
         Args: {
           p_classification: string;
           p_code: string;
           p_content_hash: string;
         };
+        Returns: string;
+      };
+      confirmer_name: { Args: { p_user: string }; Returns: string };
+      create_classification_sheet: {
+        Args: { p_workspace: string };
+        Returns: string;
+      };
+      create_commercial_invoice: {
+        Args: { p_invoice: Json; p_items: Json; p_workspace: string };
         Returns: string;
       };
       create_invitation: {
@@ -1555,6 +1571,7 @@ export type Database = {
         Args: { m: Database["public"]["Enums"]["market_code"] };
         Returns: string;
       };
+      delete_document: { Args: { p_document: string }; Returns: undefined };
       delete_quote: { Args: { p_quote: string }; Returns: undefined };
       has_role: {
         Args: {

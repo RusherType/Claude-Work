@@ -100,9 +100,9 @@ const INSERT: Record<string, Insert> = {
     `insert into alert_items (alert_id, workspace_id, product_id) values ($1, $2, $3)`,
     [ids.alert, w, ids.product],
   ],
-  documents: (w, ids) => [
-    `insert into documents (id, workspace_id, kind, storage_path) values ($1, $2, 'classification_sheet', 'x.pdf')`,
-    [ids.document, w],
+  documents: (w, ids, actor) => [
+    `insert into documents (id, workspace_id, kind, title, meta, created_by) values ($1, $2, 'classification_sheet', 'Sheet', '{}', $3)`,
+    [ids.document, w, actor],
   ],
   broker_orders: (w, ids) => [
     `insert into broker_orders (id, workspace_id, product_id) values ($1, $2, $3)`,

@@ -1,0 +1,486 @@
+import { randomUUID } from "node:crypto";
+import type { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { connect, describeDb, signInAs, type DbError } from "./helpers";
+
+// CD-070/071: documents are built by the database from confirmed codes, as real users. Every
+// test runs in a transaction that is rolled back.
+
+const ws = randomUUID();
+const other = randomUUID();
+const user = {
+  owner: randomUUID(),
+  member: randomUUID(),
+  viewer: randomUUID(),
+  outsider: randomUUID(),
+};
+let db: Client;
+
+async function scenario<T>(fn: () => Promise<T>): Promise<T> {
+  await db.query("begin");
+  try {
+    return await fn();
+  } finally {
+    await db.query("rollback");
+  }
+}
+
+async function as<T>(uid: string | null, fn: () => Promise<T>): Promise<T> {
+  await signInAs(db, uid);
+  try {
+    return await fn();
+  } finally {
+    await db.query("reset role");
+  }
+}
+
+async function call(
+  sql: string,
+  params: unknown[],
+): Promise<{ id?: string; error?: DbError & { detail?: string } }> {
+  await db.query("savepoint s");
+  try {
+    const { rows } = await db.query(sql, params);
+    await db.query("release savepoint s");
+    return { id: rows[0]?.id };
+  } catch (e) {
+    await db.query("rollback to savepoint s");
+    const err = e as DbError & { detail?: string };
+    return {
+      error: { code: err.code, message: err.message, detail: err.detail },
+    };
+  }
+}
+
+const sheet = (workspace = ws) =>
+  call("select create_classification_sheet($1) as id", [workspace]);
+const invoice = (
+  items: unknown,
+  over: Record<string, unknown> = {},
+  workspace = ws,
+) =>
+  call("select create_commercial_invoice($1, $2, $3) as id", [
+    workspace,
+    JSON.stringify({
+      number: "INV-001",
+      date: "2026-12-01",
+      currency: "USD",
+      incoterm: "DDP",
+      shipper: "Acme Ltd\n12 Mill Road\nJaipur, IN",
+      consignee: "Buyer Inc\n1 Main St\nNew York, US",
+      ...over,
+    }),
+    JSON.stringify(items),
+  ]);
+const meta = async (id: string | undefined) =>
+  (
+    await db.query("select kind, title, meta from documents where id = $1", [
+      id,
+    ])
+  ).rows[0];
+
+/** A product with a current US classification in the given status (or none). */
+async function product(
+  sku: string | null,
+  status: string | null,
+  over: {
+    workspace?: string;
+    origin?: string | null;
+    value?: string | null;
+  } = {},
+) {
+  const id = randomUUID();
+  await db.query(
+    `insert into products (id, workspace_id, sku, title, description, origin_country,
+       customs_value, currency)
+     values ($1, $2, $3, $4, $5, $6, $7, case when $7::numeric is null then null else 'USD' end)`,
+    [
+      id,
+      over.workspace ?? ws,
+      sku,
+      `Product ${sku ?? id.slice(0, 4)}`,
+      "x".repeat(400),
+      over.origin === undefined ? "CN" : over.origin,
+      over.value === undefined ? "4.20" : over.value,
+    ],
+  );
+  if (status)
+    await db.query(
+      `insert into classifications (workspace_id, product_id, code, status, confirmed_by,
+         confirmed_at)
+       values ($1, $2, '6109100012', $3::class_status, $4, case when $3::class_status in ('confirmed', 'broker_verified')
+         then '2026-11-20T10:00:00Z'::timestamptz end)`,
+      [
+        over.workspace ?? ws,
+        id,
+        status,
+        status === "confirmed" || status === "broker_verified"
+          ? user.member
+          : null,
+      ],
+    );
+  return id;
+}
+const item = (id: string, quantity = 10, unit_value = "4.20") => ({
+  product_id: id,
+  quantity: String(quantity),
+  unit_value,
+});
+
+describeDb("documents (live database)", () => {
+  beforeAll(async () => {
+    db = await connect();
+    await db.query("begin");
+    for (const [name, uid] of Object.entries(user))
+      await db.query(
+        "insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())",
+        [uid, `${name}-${ws.slice(0, 8)}@test.local`],
+      );
+    await db.query(
+      "update profiles set full_name = 'Mina Member' where id = $1",
+      [user.member],
+    );
+    await db.query(
+      "insert into workspaces (id, name, home_country) values ($1, 'W', 'US'), ($2, 'Other', 'US')",
+      [ws, other],
+    );
+    await db.query(
+      `insert into memberships (workspace_id, user_id, role)
+       values ($1, $3, 'owner'), ($1, $4, 'member'), ($1, $5, 'viewer'), ($2, $6, 'owner')`,
+      [ws, other, user.owner, user.member, user.viewer, user.outsider],
+    );
+    await db.query("commit");
+  });
+
+  afterAll(async () => {
+    if (!db) return;
+    try {
+      await db.query("rollback").catch(() => {});
+      await db.query("delete from workspaces where id = any($1)", [
+        [ws, other],
+      ]);
+      await db.query("delete from auth.users where id = any($1)", [
+        Object.values(user),
+      ]);
+    } finally {
+      await db.end();
+    }
+  });
+
+  describe("create_classification_sheet", () => {
+    it("lists confirmed and broker-verified codes only, sorted by SKU, and counts the rest", () =>
+      scenario(async () => {
+        await product("B-2", "broker_verified");
+        await product("A-1", "confirmed");
+        await product("C-3", "suggested");
+        await product("D-4", "outdated");
+        await product("E-5", null);
+        await product("F-6", "confirmed", { workspace: other });
+        await as(user.member, async () => {
+          const { id, error } = await sheet();
+          expect(error).toBeUndefined();
+          const doc = await meta(id);
+          expect(doc.kind).toBe("classification_sheet");
+          expect(doc.title).toMatch(/^Classification sheet \d{4}-\d{2}-\d{2}$/);
+          expect(doc.meta.excluded).toBe(3);
+          expect(doc.meta.lines.map((l: { sku: string }) => l.sku)).toEqual([
+            "A-1",
+            "B-2",
+          ]);
+          expect(doc.meta.lines[0]).toEqual({
+            sku: "A-1",
+            title: "Product A-1",
+            description: "x".repeat(300),
+            code: "6109100012",
+            origin: "CN",
+            value: "4.20",
+            currency: "USD",
+            status: "confirmed",
+            confirmed_by: "Mina Member",
+            confirmed_on: "2026-11-20",
+          });
+          const audit = await db.query(
+            "select actor_id, action, data from audit_log where entity_id = $1",
+            [id],
+          );
+          expect(audit.rows).toEqual([
+            {
+              actor_id: user.member,
+              action: "document.create",
+              data: {
+                kind: "classification_sheet",
+                title: doc.title,
+                lines: 2,
+              },
+            },
+          ]);
+        });
+      }));
+
+    it("refuses when nothing is confirmed", () =>
+      scenario(async () => {
+        await product("C-3", "suggested");
+        await as(user.member, async () => {
+          expect((await sheet()).error?.message).toBe("nothing_confirmed");
+        });
+      }));
+
+    it("refuses viewers, other workspaces, anonymous callers and deleted workspaces", () =>
+      scenario(async () => {
+        await product("A-1", "confirmed");
+        for (const uid of [user.viewer, user.outsider, null])
+          await as(uid, async () => {
+            expect((await sheet()).error?.code).toBe("42501");
+          });
+        await db.query(
+          "update workspaces set deleted_at = now() where id = $1",
+          [ws],
+        );
+        await as(user.member, async () => {
+          expect((await sheet()).error?.code).toBe("42501");
+        });
+      }));
+
+    it("refuses more than 2,000 lines", () =>
+      scenario(async () => {
+        await db.query(
+          `with p as (
+             insert into products (workspace_id, sku, title)
+             select $1, 'S-' || g, 'P' || g from generate_series(1, 2001) g
+             returning id)
+           insert into classifications (workspace_id, product_id, code, status)
+           select $1, id, '6109100012', 'confirmed' from p`,
+          [ws],
+        );
+        await as(user.member, async () => {
+          expect((await sheet()).error?.message).toBe("too_many_lines");
+        });
+      }));
+  });
+
+  describe("create_commercial_invoice", () => {
+    it("records the invoice with each line's confirmed code and origin, as typed", () =>
+      scenario(async () => {
+        const a = await product("A-1", "confirmed");
+        const b = await product("B-2", "broker_verified", { origin: "VN" });
+        await as(user.member, async () => {
+          const { id, error } = await invoice([item(b, 3, "12"), item(a)]);
+          expect(error).toBeUndefined();
+          const doc = await meta(id);
+          expect(doc.title).toBe("Commercial invoice INV-001");
+          expect(doc.meta).toMatchObject({
+            version: 1,
+            number: "INV-001",
+            date: "2026-12-01",
+            currency: "USD",
+            incoterm: "DDP",
+            shipper: "Acme Ltd\n12 Mill Road\nJaipur, IN",
+          });
+          // In the order given, with unit values normalised to cents.
+          expect(
+            doc.meta.lines.map((l: Record<string, unknown>) => [
+              l.sku,
+              l.code,
+              l.origin,
+              l.quantity,
+              l.unit_value,
+              l.status,
+            ]),
+          ).toEqual([
+            ["B-2", "6109100012", "VN", 3, "12.00", "broker_verified"],
+            ["A-1", "6109100012", "CN", 10, "4.20", "confirmed"],
+          ]);
+        });
+      }));
+
+    it("refuses products without a confirmed code, or from another workspace, naming them", () =>
+      scenario(async () => {
+        const ok = await product("A-1", "confirmed");
+        const suggested = await product("C-3", "suggested");
+        const outdated = await product("D-4", "outdated");
+        const foreign = await product("F-6", "confirmed", { workspace: other });
+        await as(user.member, async () => {
+          const { error } = await invoice([
+            item(ok),
+            item(suggested),
+            item(outdated),
+            item(foreign),
+          ]);
+          expect(error?.message).toBe("unconfirmed_product");
+          expect(error?.detail?.split(",").sort()).toEqual(
+            [suggested, outdated, foreign].sort(),
+          );
+        });
+      }));
+
+    it("refuses a line without a country of origin", () =>
+      scenario(async () => {
+        const p = await product("A-1", "confirmed", { origin: null });
+        await as(user.member, async () => {
+          const { error } = await invoice([item(p)]);
+          expect(error).toMatchObject({ message: "missing_origin", detail: p });
+        });
+      }));
+
+    it("keeps invoice numbers unique in a workspace", () =>
+      scenario(async () => {
+        const p = await product("A-1", "confirmed");
+        await as(user.member, async () => {
+          expect((await invoice([item(p)])).error).toBeUndefined();
+          expect((await invoice([item(p)])).error?.message).toBe(
+            "duplicate_number",
+          );
+          expect(
+            (await invoice([item(p)], { number: "INV-002" })).error,
+          ).toBeUndefined();
+        });
+      }));
+
+    it.each([
+      [{ number: "" }, "invalid_number"],
+      [{ number: "x".repeat(41) }, "invalid_number"],
+      [{ number: "A\nB" }, "invalid_number"],
+      [{ date: "01/12/2026" }, "invalid_date"],
+      [{ date: "1999-12-31" }, "invalid_date"],
+      [{ currency: "usd" }, "invalid_currency"],
+      [{ incoterm: "XYZ" }, "invalid_incoterm"],
+      [{ incoterm: null }, "invalid_incoterm"],
+      [{ shipper: "   " }, "invalid_shipper"],
+      [{ shipper: "bad\u0001text" }, "invalid_shipper"],
+      [{ consignee: "x".repeat(601) }, "invalid_consignee"],
+    ] as [Record<string, unknown>, string][])(
+      "refuses %j as %s",
+      (over, message) =>
+        scenario(async () => {
+          const p = await product("A-1", "confirmed");
+          await as(user.member, async () => {
+            const { error } = await invoice([item(p)], over);
+            expect(error).toMatchObject({ code: "22023", message });
+          });
+        }),
+    );
+
+    it("refuses bad items", () =>
+      scenario(async () => {
+        const p = await product("A-1", "confirmed");
+        await as(user.member, async () => {
+          for (const items of [
+            [],
+            {},
+            [item(p), item(p)],
+            [{ ...item(p), quantity: "0" }],
+            [{ ...item(p), quantity: "1.5" }],
+            [{ ...item(p), quantity: "1000001" }],
+            [{ ...item(p), unit_value: "4.205" }],
+            [{ ...item(p), unit_value: "-1" }],
+            [{ ...item(p), unit_value: "NaN" }],
+            [{ ...item(p), product_id: "not-a-uuid" }],
+            ["text"],
+            Array.from({ length: 201 }, () => item(randomUUID())),
+          ])
+            expect(
+              (await invoice(items)).error,
+              JSON.stringify(items).slice(0, 80),
+            ).toMatchObject({ code: "22023", message: "invalid_items" });
+        });
+      }));
+
+    it("refuses viewers and other workspaces", () =>
+      scenario(async () => {
+        const p = await product("A-1", "confirmed");
+        for (const uid of [user.viewer, user.outsider, null])
+          await as(uid, async () => {
+            expect((await invoice([item(p)])).error?.code).toBe("42501");
+          });
+      }));
+  });
+
+  describe("access to documents", () => {
+    it("can be read by members, never written directly, and deleted by owners", () =>
+      scenario(async () => {
+        await product("A-1", "confirmed");
+        let id: string | undefined;
+        await as(user.member, async () => {
+          id = (await sheet()).id;
+        });
+        await as(user.viewer, async () => {
+          const seen = await db.query(
+            "select id from documents where id = $1",
+            [id],
+          );
+          expect(seen.rowCount).toBe(1);
+        });
+        await as(user.outsider, async () => {
+          const seen = await db.query(
+            "select id from documents where id = $1",
+            [id],
+          );
+          expect(seen.rowCount).toBe(0);
+        });
+        for (const uid of [user.owner, user.member])
+          await as(uid, async () => {
+            for (const sql of [
+              "update documents set title = 'x' where id = $1",
+              "delete from documents where id = $1",
+              `insert into documents (workspace_id, kind, title, meta, created_by)
+               select workspace_id, kind, title, meta, created_by from documents where id = $1`,
+            ]) {
+              const { error } = await call(sql, [id]);
+              expect(error?.code, sql).toBe("42501");
+            }
+          });
+        const remove = (doc: string | undefined) =>
+          call("select delete_document($1) as id", [doc]);
+        for (const uid of [user.member, user.viewer, user.outsider, null])
+          await as(uid, async () => {
+            expect((await remove(id)).error?.code).toBe("42501");
+          });
+        await as(user.owner, async () => {
+          expect((await remove(id)).error).toBeUndefined();
+          expect((await remove(id)).error?.code).toBe("42501");
+        });
+        const audit = await db.query(
+          "select action from audit_log where entity_id = $1 order by id",
+          [id],
+        );
+        expect(audit.rows.map((r) => r.action)).toEqual([
+          "document.create",
+          "document.delete",
+        ]);
+      }));
+
+    it("limits a person to 60 documents an hour", () =>
+      scenario(async () => {
+        await product("A-1", "confirmed");
+        await db.query(
+          `insert into documents (workspace_id, kind, title, meta, created_by, created_at)
+           select $1, 'classification_sheet', 'Old', '{}', $2, now() - interval '10 minutes'
+           from generate_series(1, 60)`,
+          [ws, user.member],
+        );
+        await as(user.member, async () => {
+          expect((await sheet()).error?.message).toBe("too_many_documents");
+        });
+        await as(user.owner, async () => {
+          expect((await sheet()).error).toBeUndefined();
+        });
+      }));
+
+    it("grants nothing to anonymous callers and keeps the helpers internal", async () => {
+      for (const [fn, signedIn] of [
+        ["create_classification_sheet(uuid)", true],
+        ["create_commercial_invoice(uuid, jsonb, jsonb)", true],
+        ["delete_document(uuid)", true],
+        ["check_document_limits(uuid, uuid)", false],
+        ["confirmer_name(uuid)", false],
+      ] as [string, boolean][]) {
+        const { rows } = await db.query(
+          `select has_function_privilege('anon', $1, 'execute') as anon,
+                  has_function_privilege('authenticated', $1, 'execute') as signed_in`,
+          [`public.${fn}`],
+        );
+        expect(rows[0], fn).toEqual({ anon: false, signed_in: signedIn });
+      }
+    });
+  });
+});
