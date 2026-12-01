@@ -150,6 +150,15 @@ test.describe("documents", () => {
     await expect(
       page.getByLabel("Value per item of Crew T-shirt, in USD"),
     ).toHaveValue("4.20");
+    // A catalog value is filled in only for its own currency.
+    await page.getByLabel("Currency").selectOption("EUR");
+    await expect(
+      page.getByLabel("Value per item of Crew T-shirt, in EUR"),
+    ).toHaveValue("");
+    await page.getByLabel("Currency").selectOption("USD");
+    await expect(
+      page.getByLabel("Value per item of Crew T-shirt, in USD"),
+    ).toHaveValue("4.20");
     await page.getByLabel("Quantity of Crew T-shirt").fill("100");
     await page
       .getByLabel("Shipper / exporter")

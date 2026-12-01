@@ -91,6 +91,28 @@ export function InvoiceForm({
   const update = (i: number, patch: Partial<Line>) =>
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
+  /**
+   * A catalog value is only ever filled in for its own currency: on a change, values still as
+   * filled in are cleared, and empty ones are filled where the catalog has the new currency.
+   */
+  function changeCurrency(next: string) {
+    if (next === currency) return;
+    setCurrency(next);
+    setLines((ls) =>
+      ls.map((l) => {
+        const filled =
+          l.storedCurrency === currency && l.unitValue === l.storedValue;
+        if (
+          l.storedValue &&
+          l.storedCurrency === next &&
+          (l.unitValue === "" || filled)
+        )
+          return { ...l, unitValue: l.storedValue };
+        return filled ? { ...l, unitValue: "" } : l;
+      }),
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <section
@@ -303,7 +325,7 @@ export function InvoiceForm({
             id="currency"
             label="Currency"
             value={currency}
-            onChange={setCurrency}
+            onChange={changeCurrency}
             error={errors.currency}
             options={CURRENCY_CODES.map((c) => ({ value: c, label: c }))}
           />

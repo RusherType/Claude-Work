@@ -19,13 +19,13 @@ Shopify store --webhooks--> Next.js app on Vercel <--> Seller (browser / Shopify
 | UI | Tailwind CSS v4, shadcn/ui, TanStack Table, Recharts | Dense data tables fast |
 | Database | Supabase Postgres + pgvector, Row Level Security | Tenant isolation in the database |
 | Auth | Supabase Auth (magic link, Google) + Shopify OAuth | No auth code to maintain |
-| Storage | Supabase Storage (private buckets) | CSVs, PDFs, images |
+| Storage | Supabase Storage (private buckets) | Uploaded files and images (documents are stored as data, not files) |
 | AI | `claude-sonnet-5-5` reasoning, `claude-haiku-4-5-20251001` extraction, `claude-opus-5-5` escalation | Strong tool use; cheap bulk steps |
 | Embeddings | Voyage AI (confirm model name at build time) | Retrieval over tariff text and rulings |
 | Jobs | Inngest (durable steps, retries, cron) | Long syncs and nightly checks |
 | Payments | Stripe Billing + Customer Portal | Subscriptions, trials, add-ons |
 | Email | Resend + React Email | Alerts and digests |
-| PDFs | `@react-pdf/renderer` | Invoices and classification sheets |
+| PDFs | `pdf-lib` (standard fonts), generated on each download from stored data (`lib/pdf/writer.ts`) | Quotes, invoices and classification sheets; small, no headless browser |
 | Observability | Sentry, PostHog, Langfuse or Helicone | Errors, analytics, LLM cost |
 | Hosting | Vercel, Supabase, GitHub Actions | Minimal ops |
 
