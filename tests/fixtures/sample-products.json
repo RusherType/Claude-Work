@@ -284,7 +284,36 @@
     "tags": ["jewelry"],
     "image_urls": [],
     "expect": {
-      "not_materials": ["gold"]
+      "not_materials": ["gold"],
+      "asks": true
+    }
+  },
+  {
+    "key": "dice-set",
+    "title": "Translucent Dice Set",
+    "description": "A set of dice for board games.",
+    "product_type": "Games",
+    "vendor": "Little Lark",
+    "tags": ["games"],
+    "image_urls": [
+      "https://upload.wikimedia.org/wikipedia/commons/4/47/PNG_transparency_demonstration_1.png"
+    ],
+    "expect": {
+      "photos_used": 1
+    }
+  },
+  {
+    "key": "broken-photo",
+    "title": "Enamel Pin",
+    "description": "Hard enamel pin with a butterfly clutch, 25 mm.",
+    "product_type": "Pins",
+    "vendor": "Mira Jewels",
+    "tags": ["accessories"],
+    "image_urls": [
+      "https://upload.wikimedia.org/wikipedia/commons/0/00/ClearDuty_no_such_file.png"
+    ],
+    "expect": {
+      "photos_used": 0
     }
   }
 ]

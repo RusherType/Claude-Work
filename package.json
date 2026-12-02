@@ -19,7 +19,7 @@
     "db:types": "supabase gen types typescript --local --schema public > lib/supabase/types.ts && prettier --write lib/supabase/types.ts",
     "test:db": "vitest run tests/db",
     "stripe:setup": "node --env-file-if-exists=.env.local scripts/stripe-setup.mjs",
-    "test:live": "RUN_LIVE_AI=1 node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run --project live"
+    "test:live": "node --env-file-if-exists=.env.local scripts/test-live.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.10.0",

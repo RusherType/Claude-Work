@@ -29,24 +29,25 @@ jobs:
       - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm test
-      - name: Keep the service-role key out of the browser (docs/03-security.md)
+      - name: Keep server secrets out of the browser (docs/03-security.md)
         run: |
           set -f
-          src='--include=*.ts --include=*.tsx --include=*.js --include=*.jsx --include=*.mjs --include=*.cjs'
+          src='--include=*.ts --include=*.tsx --include=*.js --include=*.jsx --include=*.mjs --include=*.cjs --exclude=*.test.ts --exclude=*.test.tsx'
           dirs=$(ls -d app components lib 2>/dev/null || true)
+          secrets='SERVICE_ROLE|SUPABASE_SECRET_KEY|ANTHROPIC_API_KEY|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET'
           fail=0
-          # 1. Every file that mentions SERVICE_ROLE must import "server-only", so a client import fails the build.
+          # 1. Every file that names a server secret must import "server-only", so a client import fails the build.
           if [ -n "$dirs" ]; then
-            missing=$(grep -rlZ $src SERVICE_ROLE $dirs | xargs -0r grep -L "import ['\"]server-only['\"]" || true)
-            if [ -n "$missing" ]; then echo "::error::SERVICE_ROLE used without import \"server-only\":"; echo "$missing"; fail=1; fi
-            # 2. No client component may mention it directly.
-            client=$(grep -rlZ $src SERVICE_ROLE $dirs | xargs -0r grep -lE "^\s*['\"]use client['\"]" || true)
-            if [ -n "$client" ]; then echo "::error::SERVICE_ROLE in a client component:"; echo "$client"; fail=1; fi
+            missing=$(grep -rlZE $src "$secrets" $dirs | xargs -0r grep -L "import ['\"]server-only['\"]" || true)
+            if [ -n "$missing" ]; then echo "::error::Server secret used without import \"server-only\":"; echo "$missing"; fail=1; fi
+            # 2. No client component may name one directly.
+            client=$(grep -rlZE $src "$secrets" $dirs | xargs -0r grep -lE "^\s*['\"]use client['\"]" || true)
+            if [ -n "$client" ]; then echo "::error::Server secret in a client component:"; echo "$client"; fail=1; fi
           fi
-          # 3. Never expose it as a public env var, anywhere in the repo.
-          pub=$(grep -rnE 'NEXT_PUBLIC_[A-Z0-9_]*SERVICE_ROLE' . --exclude-dir=node_modules --exclude-dir=.next \
+          # 3. Never expose one as a public env var, anywhere in the repo.
+          pub=$(grep -rnE "NEXT_PUBLIC_[A-Z0-9_]*($secrets|SECRET)" . --exclude-dir=node_modules --exclude-dir=.next \
             --exclude-dir=.git --exclude-dir=docs || true)
-          if [ -n "$pub" ]; then echo "::error::Public env var exposes the service-role key:"; echo "$pub"; fail=1; fi
+          if [ -n "$pub" ]; then echo "::error::Public env var exposes a server secret:"; echo "$pub"; fail=1; fi
           exit $fail
       - name: Audit production dependencies
         run: pnpm audit --prod --audit-level high

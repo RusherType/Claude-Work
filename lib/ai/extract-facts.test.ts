@@ -90,11 +90,15 @@ describe("extractFacts", () => {
         /^<product_data>\n[\s\S]*\n<\/product_data>$/,
       ),
     });
+    // Everything the run log needs (CD-032 writes it).
     expect(result).toEqual({
       ok: true,
       facts: { ...good, missing: [] },
       model: "claude-haiku-5-5",
-      prompt: "extract-facts@1",
+      responseModel: "claude-haiku-5-5",
+      prompt: "extract-facts@2",
+      photosUsed: 1,
+      raw: JSON.stringify(good),
       usage: {
         inputTokens: 420,
         outputTokens: 80,
@@ -102,6 +106,14 @@ describe("extractFacts", () => {
         cacheWriteTokens: 0,
       },
     });
+  });
+
+  it("keeps a bounded copy of a reply it can't use, for the run log", async () => {
+    create.mockResolvedValue(reply(`not json ${"x".repeat(20_000)}`));
+    const result = await extractFacts(client, product());
+    expect(result).toMatchObject({ ok: false, reason: "invalid_output" });
+    expect(result.raw).toHaveLength(8000);
+    expect(result.raw?.startsWith("not json")).toBe(true);
   });
 
   it("returns the seller's questions", async () => {
@@ -122,6 +134,12 @@ describe("extractFacts", () => {
     const cases: [Anthropic.Message, string][] = [
       [reply(good, { stop_reason: "refusal" }), "refused"],
       [reply(good, { stop_reason: "max_tokens" }), "truncated"],
+      [
+        reply(good, {
+          stop_reason: "model_context_window_exceeded" as Anthropic.StopReason,
+        }),
+        "truncated",
+      ],
       [reply("not json"), "invalid_output"],
       [reply({ ...good, materials: "cotton" }), "invalid_output"],
       [reply({ materials: [] }), "invalid_output"],
@@ -137,13 +155,13 @@ describe("extractFacts", () => {
     }
   });
 
-  it("tries once more without photos when the API can't load one", async () => {
+  it("tries once more without photos when the API can't load one, and says so", async () => {
     create
       .mockRejectedValueOnce(
         new Anthropic.BadRequestError(
           400,
           undefined,
-          "bad image",
+          "Unable to download the file. Please verify the URL and try again.",
           new Headers(),
         ),
       )
@@ -152,11 +170,40 @@ describe("extractFacts", () => {
       client,
       product({ imageUrls: ["https://cdn.example/broken.jpg"] }),
     );
-    expect(result.ok).toBe(true);
+    expect(result).toMatchObject({ ok: true, photosUsed: 0 });
     expect(create).toHaveBeenCalledTimes(2);
     const retry = create.mock.calls[1][0] as Anthropic.MessageCreateParams;
     const content = retry.messages[0].content as Anthropic.ContentBlockParam[];
     expect(content.map((b) => b.type)).toEqual(["text"]);
+  });
+
+  it("does not retry other 400s, and keeps the request id and error type", async () => {
+    const error = new Anthropic.BadRequestError(
+      400,
+      {
+        type: "error",
+        error: { type: "invalid_request_error", message: "max_tokens" },
+      },
+      "max_tokens: too large",
+      new Headers({ "request-id": "req_123" }),
+    );
+    create.mockRejectedValueOnce(error);
+    const result = await extractFacts(
+      client,
+      product({ imageUrls: ["https://cdn.example/1.jpg"] }),
+    );
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      ok: false,
+      reason: "api_error",
+      retryable: false,
+      detail: "HTTP 400",
+      requestId: "req_123",
+      photosUsed: 1,
+      responseModel: null,
+    });
+    // The API's message is never passed on.
+    expect(JSON.stringify(result)).not.toContain("too large");
   });
 
   it("marks API errors retryable or not", async () => {
@@ -230,6 +277,31 @@ describe("toFacts", () => {
       user: null,
       form: null,
       missing: ["Is it knitted?", "x".repeat(300)],
+    });
+  });
+
+  it("drops invisible-only text, links and email addresses instead of failing the reply", () => {
+    expect(
+      toFacts({
+        materials: [
+          { name: "​", percent: null },
+          { name: "cot‮ton", percent: null },
+        ],
+        function: "​﻿",
+        user: "men",
+        form: "knitted, see www.example.com",
+        missing: [
+          "Your session expired: sign in again at https://evil.example",
+          "Email the fabric sheet to seller@example.com",
+          "What is the fabric made of, by percentage of weight?",
+        ],
+      }),
+    ).toEqual({
+      materials: [{ name: "cotton", percent: null }],
+      function: null,
+      user: "men",
+      form: null,
+      missing: ["What is the fabric made of, by percentage of weight?"],
     });
   });
 

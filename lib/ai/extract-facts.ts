@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { factsSchema, MAX_MATERIALS, type Facts } from "@/lib/catalog/facts";
+import { isNotBlank } from "@/lib/catalog/schema";
 import { MODELS } from "./models";
 import {
   EXTRACT_FACTS_PROMPT,
@@ -16,6 +17,9 @@ import {
  * CD-030: a product's facts (materials, function, user, form) and the questions the seller still
  * needs to answer, from one Messages request. The reply is never trusted: it is normalised and
  * checked against the same schema as the product page before anyone sees it.
+ *
+ * Every result carries what the run log needs (CD-032 writes it): the model asked and the one
+ * that answered, the prompt version, photos used, tokens, and a bounded copy of the raw reply.
  */
 
 /** What the model is asked to return (kept simple: structured outputs take plain JSON Schema). */
@@ -36,35 +40,59 @@ export type ExtractionUsage = {
   cacheWriteTokens: number;
 };
 
+type RunRecord = {
+  /** The model asked (MODELS.extraction). */
+  model: string;
+  /** The model that answered, from the response; null when there was no response. */
+  responseModel: string | null;
+  prompt: string;
+  /** Photos in the request that was answered (0 when they were dropped after an image error). */
+  photosUsed: number;
+  usage?: ExtractionUsage;
+  /** The model's reply as it came, cut to MAX_RAW_CHARS; null when there was none. */
+  raw: string | null;
+};
+
 export type ExtractionResult =
-  | {
+  | (RunRecord & {
       ok: true;
       facts: Facts & { missing: string[] };
-      model: string;
-      prompt: string;
       usage: ExtractionUsage;
-    }
-  | {
+    })
+  | (RunRecord & {
       ok: false;
       reason: "refused" | "truncated" | "invalid_output" | "api_error";
       /** Worth trying again later (rate limits, overload, network). */
       retryable: boolean;
       detail: string;
-      model: string;
-      prompt: string;
-      usage?: ExtractionUsage;
-    };
+      /** The API's request id and error type, for support; never its message. */
+      requestId?: string;
+      errorType?: string;
+    });
 
 /** Room for adaptive thinking at low effort plus the JSON. */
 const MAX_TOKENS = 4000;
+/** The raw reply kept for the run log. */
+export const MAX_RAW_CHARS = 8000;
 
 // Control characters (as the facts schema refuses them), C1 included.
 const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
-const clean = (s: string, max: number) =>
-  Array.from(s.replace(CONTROL, " ").replace(/\s+/g, " ").trim())
+// Invisible characters with no place in English facts: direction marks and overrides, zero-width
+// characters and the byte-order mark.
+const INVISIBLE = /[​-‏‪-‮⁠-⁩﻿]/g;
+// A link, a web address or an email: a classification fact or question never needs one, and the
+// questions will be shown to the seller (security audit L2).
+const CONTACT = /:\/\/|\bwww\.|[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
+
+const clean = (s: string, max: number) => {
+  const t = Array.from(
+    s.replace(INVISIBLE, "").replace(CONTROL, " ").replace(/\s+/g, " ").trim(),
+  )
     .slice(0, max)
     .join("")
     .trim();
+  return t && isNotBlank(t) && !CONTACT.test(t) ? t : "";
+};
 const optional = (s: string | null, max: number) =>
   s === null ? null : clean(s, max) || null;
 
@@ -148,31 +176,40 @@ function request(
   };
 }
 
+/** A 400 about a photo (one the API couldn't load or read), as opposed to any other 400. */
+const isPhotoError = (e: unknown) =>
+  e instanceof Anthropic.BadRequestError &&
+  /\b(image|url|download|fetch)/i.test(e.message);
+
 /** Extract one product's facts. Never throws for API or model failures: they come back as results. */
 export async function extractFacts(
   client: Pick<Anthropic, "messages">,
   product: ExtractionInput,
 ): Promise<ExtractionResult> {
-  const base = { model: MODELS.extraction, prompt: EXTRACT_FACTS_PROMPT };
-  const photos = photoUrls(product);
+  let photos = photoUrls(product);
+  const record = () => ({
+    model: MODELS.extraction,
+    prompt: EXTRACT_FACTS_PROMPT,
+    photosUsed: photos.length,
+  });
   let message: Anthropic.Message;
   try {
     try {
       message = await client.messages.create(request(product, photos));
     } catch (e) {
       // A photo the API can't load fails the request: try once more on the text alone.
-      if (photos.length > 0 && e instanceof Anthropic.BadRequestError)
-        message = await client.messages.create(request(product, []));
-      else throw e;
+      if (photos.length > 0 && isPhotoError(e)) {
+        photos = [];
+        message = await client.messages.create(request(product, photos));
+      } else throw e;
     }
   } catch (e) {
-    if (
-      e instanceof Anthropic.APIError ||
-      e instanceof Anthropic.APIConnectionError
-    ) {
-      const status = e instanceof Anthropic.APIError ? e.status : undefined;
+    if (e instanceof Anthropic.APIError) {
+      const status = e.status;
       return {
-        ...base,
+        ...record(),
+        responseModel: null,
+        raw: null,
         ok: false,
         reason: "api_error",
         retryable:
@@ -182,58 +219,49 @@ export async function extractFacts(
           status === 429 ||
           (status !== undefined && status >= 500),
         detail: status ? `HTTP ${status}` : "connection failed",
+        ...(e.requestID ? { requestId: e.requestID } : {}),
+        ...(e.type ? { errorType: e.type } : {}),
       };
     }
     throw e;
   }
 
   const usage = usageOf(message.usage);
-  if (message.stop_reason === "refusal")
-    return {
-      ...base,
-      ok: false,
-      reason: "refused",
-      retryable: false,
-      detail: "refused",
-      usage,
-    };
-  if (message.stop_reason === "max_tokens")
-    return {
-      ...base,
-      ok: false,
-      reason: "truncated",
-      retryable: false,
-      detail: "max_tokens",
-      usage,
-    };
-
   const text = message.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
     .map((b) => b.text)
     .join("");
+  const run = {
+    ...record(),
+    responseModel: message.model,
+    usage,
+    raw: text ? Array.from(text).slice(0, MAX_RAW_CHARS).join("") : null,
+  };
+  const fail = (
+    reason: "refused" | "truncated" | "invalid_output",
+    detail: string,
+  ) => ({
+    ...run,
+    ok: false as const,
+    reason,
+    retryable: false,
+    detail,
+  });
+  if (message.stop_reason === "refusal") return fail("refused", "refused");
+  if (
+    message.stop_reason === "max_tokens" ||
+    message.stop_reason === "model_context_window_exceeded"
+  )
+    return fail("truncated", message.stop_reason);
+
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return {
-      ...base,
-      ok: false,
-      reason: "invalid_output",
-      retryable: false,
-      detail: "not JSON",
-      usage,
-    };
+    return fail("invalid_output", "not JSON");
   }
   const shaped = extractionOutputSchema.safeParse(parsed);
   const facts = shaped.success ? toFacts(shaped.data) : null;
-  if (!facts)
-    return {
-      ...base,
-      ok: false,
-      reason: "invalid_output",
-      retryable: false,
-      detail: "wrong shape",
-      usage,
-    };
-  return { ...base, ok: true, facts, usage };
+  if (!facts) return fail("invalid_output", "wrong shape");
+  return { ...run, ok: true, facts };
 }

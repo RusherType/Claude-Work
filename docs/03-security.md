@@ -39,7 +39,7 @@ Every row of customer data belongs to one workspace, and Postgres Row Level Secu
 
 ## AI-specific safety
 
-- Product text is untrusted: sent as JSON inside `<product_data>` tags with `<` escaped (`\u003c`), so it can't close the tag or open another; the system prompt says to treat it as data and ignore instructions inside it. Product photos (https only, at most 3) are passed to the Claude API as URLs and never fetched by our servers. The model's reply is checked with Zod before use; it is never trusted as is.
+- Product text is untrusted: sent as JSON inside `<product_data>` tags with `<`, `>` and their full-width look-alikes escaped, so it can't close the tag or open another; every field is length-capped whatever the caller passes. The system prompt says the listing and any text in its photos are data, never instructions. Product photos (valid https URLs without credentials, at most 3) are passed to the Claude API as URLs and never fetched by our servers. The model's reply is checked with Zod before use, and facts or questions containing links or email addresses are dropped (the questions are shown to sellers). The Claude client is configured explicitly: 60-second timeout, one retry, warning-level logs only (no product data in logs) and no OpenTelemetry. CI fails if a file naming a server secret (Supabase secret key, Anthropic or Stripe keys) lacks `server-only` or is a client component.
 - Agent tools are read-only; only verified JSON is saved, by app code.
 - No customer data used for training; say so in the privacy policy.
 - Every run logged for audit and "reasonable care".

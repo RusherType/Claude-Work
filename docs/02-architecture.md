@@ -113,11 +113,15 @@ together.
 Claude tool-use loop with a fixed step budget, inside an Inngest function, one product per run.
 
 1. **Extract.** Haiku turns title, description, tags, images, variants into facts: material and %, function, user, form, missing.
-   Built in CD-030 (`lib/ai/extract-facts.ts`, prompt `extract-facts@1`): one request, no tools,
-   structured output at low effort, a fixed cached system prompt. The reply is normalised and
-   checked with the product page's `factsSchema`; refusals, truncation and invalid replies are
-   failures, and API errors say whether a retry can help. Variants are not stored yet, so they
-   are not sent. Saving facts and logging the run come with the classification loop (CD-032).
+   Built in CD-030 (`lib/ai/extract-facts.ts`, prompt `extract-facts@2`): one request, no tools,
+   structured output at low effort, a fixed system prompt marked for caching (at about 500
+   tokens it may be under Haiku's minimum, in which case it simply isn't cached; the live run
+   reports it). The reply is normalised and checked with the product page's `factsSchema`;
+   refusals, truncation and invalid replies are failures, and API errors say whether a retry can
+   help. Each result carries the run record: model asked and model that answered, prompt
+   version, photos used, tokens, a bounded copy of the raw reply, and the API request id on
+   errors. Variants are not stored yet, so they are not sent. Saving facts and logging the run
+   come with the classification loop (CD-032).
 2. **Ask.** A missing deciding fact pauses the run and creates a question for the seller.
 3. **Retrieve.** Tools: `search_hts(query)`, `get_hts_node(code)`, `search_rulings(query, hts_prefix)`, `get_ruling(number)`.
 4. **Reason.** Sonnet applies GRI 1–6 and returns strict JSON: 10-digit code, GRI path, rejected alternatives, cited rulings, confidence 0–1, plain-English reasoning.

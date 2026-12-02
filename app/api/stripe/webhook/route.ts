@@ -1,3 +1,4 @@
+import "server-only";
 import { getStripe } from "@/lib/billing/stripe";
 import { readStripeEvent } from "@/lib/billing/webhook";
 import { createAdminClient } from "@/lib/supabase/admin";

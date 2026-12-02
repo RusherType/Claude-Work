@@ -17,7 +17,7 @@ export const BATCH_SIZE = 500;
 const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/;
 /** What the database's is_not_blank counts as blank, beyond JavaScript's \s. */
 const BLANK = /[\s\u0085\u00a0\u2000-\u200b\u3000\ufeff]/g;
-const isNotBlank = (s: string) => s.replace(BLANK, "") !== "";
+export const isNotBlank = (s: string) => s.replace(BLANK, "") !== "";
 /** Characters never allowed in an image link (spaces of any kind and controls). */
 const URL_BAD = /[\s\u0000-\u001f\u007f-\u009f\u00a0\u2000-\u200b\u3000\ufeff]/;
 
