@@ -815,3 +815,33 @@ the reviewer asked for changes. All fixed:
 - **For CD-032** (recorded so they are not lost): write the run record to `agent_runs`, validate
   the product input with Zod at the caller, apply the per-plan limits, and never put
   `"use server"` on a module that exports `extractFacts`.
+
+**CD-090 review and security audit, round 1.** Both asked for changes (the audit failed on one
+High). All fixed:
+- **Billing is the owner's** (docs/03-security.md's role table): Checkout and the portal check
+  `isOwner`; an admin sees the plan only. The e2e test now demotes the user to admin and checks.
+- **One Stripe customer per workspace:** created once (idempotency key) and linked through
+  `link_stripe_customer` before the first Checkout, which always passes it. Before Checkout,
+  Stripe is asked whether that customer already has a live subscription, so a second tab or a
+  click before the webhook lands can't start a second one; "Choose" is hidden on the return page.
+- **Webhook:** the event only names the subscription; its current state is fetched from Stripe
+  and applied (out-of-order and same-second events can't leave an old state, and the shape is
+  the pinned API version whatever the endpoint's). Another subscription's events are ignored
+  while one is live. Unknown statuses are acknowledged and logged, not retried forever. Every
+  outcome that changes nothing is logged with ids only and stored on the event. The body is
+  read with a byte cap, and the proxy no longer runs on the route.
+- **Limits follow the status:** a paid plan's SKU limit applies while active or past due; a
+  Stripe trial (nothing charged yet), a cancellation, unpaid, incomplete or paused get the
+  trial's limit. Before, a month of Pro then a cancellation kept 5,000 SKUs.
+- **Smaller:** a deleted workspace is never found through its customer; Stripe's `cancel_at`
+  is stored and shown; the audit row carries the event, subscription, customer and price ids;
+  members can no longer read the Stripe ids (column grants; the page and actions don't need
+  them); the setup script runs from paths with spaces and a test checks it refuses live keys;
+  the ESLint and CI secret guards cover `SUPABASE_SECRET_KEY` and the Stripe and Anthropic keys;
+  the admin client also reads `SUPABASE_SERVICE_ROLE_KEY` (the name in `.env.example`, which
+  the owner should rename); test fixtures moved to `tests/fixtures/stripe.ts`.
+- **Corrections to the notes above:** the webhook handles `customer.subscription.*` events only
+  (not checkout completion: the subscription events carry everything), and the e2e test covers
+  the owner and an admin.
+- **Later:** per-user rate limits on Checkout and the portal (CD-104); repeated free trials, one
+  per new workspace (CD-091).

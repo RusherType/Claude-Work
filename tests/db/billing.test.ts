@@ -51,6 +51,7 @@ type Event = {
   lookupKey?: string;
   price?: string;
   cancelAtPeriodEnd?: boolean;
+  cancelAt?: string | null;
   periodEnd?: string | null;
   trialEnd?: string | null;
 };
@@ -60,7 +61,7 @@ async function apply(e: Event = {}) {
   await db.query("set local role service_role");
   try {
     return await try_(
-      "select apply_stripe_subscription($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) as result",
+      "select apply_stripe_subscription($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) as result",
       [
         e.id ?? `evt_${randomUUID().replace(/-/g, "")}`,
         e.type ?? "customer.subscription.updated",
@@ -72,6 +73,7 @@ async function apply(e: Event = {}) {
         e.lookupKey ?? "clearduty_growth_monthly",
         e.price ?? "price_growth",
         e.cancelAtPeriodEnd ?? false,
+        e.cancelAt ?? null,
         e.periodEnd === undefined ? "2027-01-01T10:00:00Z" : e.periodEnd,
         e.trialEnd ?? null,
       ],
@@ -228,16 +230,22 @@ describeDb("billing (live database)", () => {
         for (const uid of [null, user.owner]) {
           await signInAs(db, uid);
           const { error } = await try_(
-            "select apply_stripe_subscription('evt_x','t',now(),$1,'cus','sub','active','clearduty_pro_monthly','p',false,null,null)",
+            "select apply_stripe_subscription('evt_x','t',now(),$1,'cus','sub','active','clearduty_pro_monthly','p',false,null,null,null)",
             [ws],
           );
           expect(error?.code).toBe("42501");
+          const link = await try_(
+            "select link_stripe_customer($1, 'cus_mine')",
+            [ws],
+          );
+          expect(link.error?.code).toBe("42501");
           await db.query("reset role");
         }
         const { rows } = await db.query(
-          `select has_function_privilege('service_role', 'public.apply_stripe_subscription(text, text, timestamptz, uuid, text, text, text, text, text, boolean, timestamptz, timestamptz)', 'execute') as ok`,
+          `select has_function_privilege('service_role', 'public.apply_stripe_subscription(text, text, timestamptz, uuid, text, text, text, text, text, boolean, timestamptz, timestamptz, timestamptz)', 'execute') as apply,
+                  has_function_privilege('service_role', 'public.link_stripe_customer(uuid, text)', 'execute') as link`,
         );
-        expect(rows[0].ok).toBe(true);
+        expect(rows[0]).toEqual({ apply: true, link: true });
       }));
 
     it("applies a paid plan with its limits from the plan data, and audits it", () =>
@@ -260,13 +268,90 @@ describeDb("billing (live database)", () => {
           {
             actor_id: null,
             data: {
+              event_id: "evt_one",
               event: "customer.subscription.updated",
+              subscription: "sub_A",
+              customer: "cus_A",
+              price: "price_growth",
               plan: "growth",
               status: "active",
               cancel_at_period_end: false,
             },
           },
         ]);
+        const events = await db.query(
+          "select outcome from stripe_events where id = 'evt_one'",
+        );
+        expect(events.rows).toEqual([{ outcome: "applied" }]);
+      }));
+
+    it("gives a paid plan's limits only while it is paid for", () =>
+      scenario(async () => {
+        const limitAt = async (status: string, created: string) => {
+          expect(
+            await result({
+              status,
+              created,
+              lookupKey: "clearduty_pro_monthly",
+            }),
+          ).toBe("applied");
+          const s = await sub();
+          return [s.plan, s.sku_limit];
+        };
+        // Stripe's trial (paid before ours ended): no charge yet, so the trial's limit (audit M2).
+        expect(await limitAt("trialing", "2026-12-01T10:00:00Z")).toEqual([
+          "pro",
+          100,
+        ]);
+        expect(await limitAt("active", "2026-12-01T11:00:00Z")).toEqual([
+          "pro",
+          5000,
+        ]);
+        expect(await limitAt("past_due", "2026-12-01T12:00:00Z")).toEqual([
+          "pro",
+          5000,
+        ]);
+        // Canceled after one month: the paid limit does not stay (audit M1).
+        for (const [status, at] of [
+          ["unpaid", "2026-12-01T13:00:00Z"],
+          ["paused", "2026-12-01T14:00:00Z"],
+          ["canceled", "2026-12-01T15:00:00Z"],
+        ])
+          expect(await limitAt(status, at)).toEqual(["pro", 100]);
+      }));
+
+    it("ignores another subscription while one is live, and takes a new one after a cancellation", () =>
+      scenario(async () => {
+        await result({ created: "2026-12-01T10:00:00Z" });
+        expect(
+          await result({
+            id: "evt_second",
+            subscription: "sub_B",
+            created: "2026-12-01T11:00:00Z",
+            lookupKey: "clearduty_pro_monthly",
+          }),
+        ).toBe("other_subscription");
+        expect(await sub()).toMatchObject({
+          plan: "growth",
+          stripe_subscription_id: "sub_A",
+        });
+        const events = await db.query(
+          "select outcome from stripe_events where id = 'evt_second'",
+        );
+        expect(events.rows).toEqual([{ outcome: "other_subscription" }]);
+        await result({ created: "2026-12-01T12:00:00Z", status: "canceled" });
+        expect(
+          await result({
+            subscription: "sub_B",
+            created: "2026-12-01T13:00:00Z",
+            lookupKey: "clearduty_pro_monthly",
+          }),
+        ).toBe("applied");
+        expect(await sub()).toMatchObject({
+          plan: "pro",
+          status: "active",
+          stripe_subscription_id: "sub_B",
+        });
       }));
 
     it("changes nothing for an event it has seen, or one older than the state applied", () =>
@@ -333,11 +418,18 @@ describeDb("billing (live database)", () => {
         );
         expect((await sub()).plan).toBe("trial");
         expect((await apply({ status: "bogus" })).error?.code).toBe("22023");
+        // Linked to a customer, then deleted: neither the metadata nor the customer finds it.
+        await result({ created: "2026-12-01T10:00:00Z" });
         await db.query(
           "update workspaces set deleted_at = now() where id = $1",
           [ws],
         );
-        expect(await result()).toBe("unknown_workspace");
+        expect(await result({ created: "2026-12-01T11:00:00Z" })).toBe(
+          "unknown_workspace",
+        );
+        expect(
+          await result({ workspace: null, created: "2026-12-01T12:00:00Z" }),
+        ).toBe("unknown_workspace");
       }));
 
     it("records cancellation at period end and a canceled subscription", () =>
@@ -347,6 +439,14 @@ describeDb("billing (live database)", () => {
           cancelAtPeriodEnd: true,
         });
         expect((await sub()).cancel_at_period_end).toBe(true);
+        // Cancelling on a chosen date is a separate field (reviewer finding 8).
+        await result({
+          created: "2026-12-01T11:00:00Z",
+          cancelAt: "2026-12-20T00:00:00Z",
+        });
+        expect((await sub()).cancel_at).toEqual(
+          new Date("2026-12-20T00:00:00Z"),
+        );
         await result({
           type: "customer.subscription.deleted",
           created: "2026-12-02T10:00:00Z",
@@ -356,7 +456,70 @@ describeDb("billing (live database)", () => {
         expect(await sub()).toMatchObject({
           status: "canceled",
           current_period_end: null,
+          sku_limit: 100,
         });
+      }));
+  });
+
+  describe("link_stripe_customer", () => {
+    const link = async (customer: string, w = ws) => {
+      await db.query("set local role service_role");
+      try {
+        const r = await try_("select link_stripe_customer($1, $2) as r", [
+          w,
+          customer,
+        ]);
+        if (r.error) throw r.error;
+        return r.rows[0].r as string;
+      } finally {
+        await db.query("reset role");
+      }
+    };
+
+    it("links a workspace's first customer once, and never another", () =>
+      scenario(async () => {
+        expect(await link("cus_first")).toBe("linked");
+        expect(await link("cus_first")).toBe("already_linked");
+        expect(await link("cus_other")).toBe("mismatch");
+        expect((await sub()).stripe_customer_id).toBe("cus_first");
+        expect(await link("cus_x", randomUUID())).toBe("unknown_workspace");
+        await expect(link("not-a-customer")).rejects.toMatchObject({
+          code: "22023",
+        });
+        await db.query(
+          "update workspaces set deleted_at = now() where id = $1",
+          [ws],
+        );
+        expect(await link("cus_first")).toBe("unknown_workspace");
+      }));
+  });
+
+  describe("what members can read", () => {
+    it("shows the plan and dates but not the Stripe ids", () =>
+      scenario(async () => {
+        await signInAs(db, user.owner);
+        const ok = await try_(
+          "select plan, status, sku_limit, trial_ends_at, cancel_at from subscriptions where workspace_id = $1",
+          [ws],
+        );
+        expect(ok.error).toBeUndefined();
+        expect(ok.rows).toHaveLength(1);
+        for (const column of [
+          "stripe_customer_id",
+          "stripe_subscription_id",
+          "stripe_price_id",
+          "*",
+        ])
+          expect(
+            (
+              await try_(
+                `select ${column} from subscriptions where workspace_id = $1`,
+                [ws],
+              )
+            ).error?.code,
+            column,
+          ).toBe("42501");
+        await db.query("reset role");
       }));
   });
 });

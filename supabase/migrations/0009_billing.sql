@@ -2,8 +2,10 @@
 --
 -- Plans and their limits are data (billing_plans). Every workspace has one subscriptions row from
 -- the moment it is created (a 14-day trial). Stripe is the source of truth for paid
--- subscriptions: its webhooks, verified by the app, call apply_stripe_subscription with the
--- service role, and nothing else writes billing state. Clients read their own workspace's row.
+-- subscriptions: the webhook, after verifying the event and fetching the subscription's current
+-- state from Stripe, calls apply_stripe_subscription with the service role; Checkout links the
+-- workspace's Stripe customer through link_stripe_customer, also service role only. Nothing else
+-- writes billing state. Members read their own workspace's row, without the Stripe ids.
 
 -- ============ 1. Plans ============
 create table billing_plans (
@@ -36,6 +38,8 @@ values
 alter table subscriptions
   add column stripe_price_id text,
   add column cancel_at_period_end boolean not null default false,
+  -- A cancellation scheduled for a date (Stripe's cancel_at), with or without the period end.
+  add column cancel_at timestamptz,
   -- When the last Stripe event applied was created: an older event never overwrites a newer one.
   add column stripe_event_at timestamptz,
   add column updated_at timestamptz not null default now();
@@ -54,6 +58,11 @@ alter table subscriptions add constraint subscriptions_status check (status in (
 ));
 alter table subscriptions add constraint subscriptions_plan
   foreign key (plan) references billing_plans (plan);
+
+-- Members see their plan, status, limits and dates; the Stripe ids stay server-side.
+revoke select on subscriptions from anon, authenticated;
+grant select (workspace_id, plan, sku_limit, status, trial_ends_at, current_period_end,
+  cancel_at_period_end, cancel_at, updated_at) on subscriptions to authenticated;
 
 -- Every workspace starts on the trial.
 create or replace function start_trial() returns trigger
@@ -82,18 +91,57 @@ where w.id = s.workspace_id and b.plan = 'trial' and s.plan = 'trial'
 
 -- ============ 3. Stripe events ============
 -- Each event id once: a redelivered event changes nothing. Only the service role touches it.
+-- The outcome is kept, so an event that changed nothing can be found and looked into.
 create table stripe_events (
   id text primary key check (id ~ '^evt_[A-Za-z0-9_]{1,250}$'),
   type text not null check (char_length(type) between 1 and 100),
+  outcome text,
   received_at timestamptz not null default now()
 );
 alter table stripe_events enable row level security;
 revoke all on stripe_events from anon, authenticated;
 
--- ============ 4. Applying a subscription event ============
--- Called by the webhook route (service role) for customer.subscription.* events after the
--- signature is verified. Returns what happened: applied, duplicate (event seen before), stale
--- (older than the state already applied), unknown_workspace, customer_mismatch, unknown_price.
+-- ============ 4. Linking the workspace's Stripe customer ============
+-- Called by Checkout (server code, service role) after it creates the workspace's customer, so a
+-- workspace has one Stripe customer from its first Checkout on. Returns linked, already_linked
+-- (this customer was linked before), mismatch (another one is linked) or unknown_workspace.
+create or replace function link_stripe_customer(p_workspace uuid, p_customer text)
+returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  s public.subscriptions;
+begin
+  if p_customer !~ '^cus_[A-Za-z0-9_]{1,250}$' then
+    raise exception 'invalid_customer' using errcode = '22023';
+  end if;
+  select sub.* into s from public.subscriptions sub
+  join public.workspaces w on w.id = sub.workspace_id and w.deleted_at is null
+  where sub.workspace_id = p_workspace
+  for update of sub;
+  if not found then return 'unknown_workspace'; end if;
+  if s.stripe_customer_id = p_customer then return 'already_linked'; end if;
+  if s.stripe_customer_id is not null then return 'mismatch'; end if;
+  update public.subscriptions set stripe_customer_id = p_customer, updated_at = now()
+  where workspace_id = p_workspace;
+  insert into public.audit_log (workspace_id, actor_id, action, entity, data)
+  values (p_workspace, null, 'billing.customer', 'subscription',
+    jsonb_build_object('customer', p_customer));
+  return 'linked';
+end $$;
+revoke execute on function link_stripe_customer(uuid, text) from public, anon, authenticated;
+grant execute on function link_stripe_customer(uuid, text) to service_role;
+
+-- ============ 5. Applying a subscription ============
+-- Called by the webhook route (service role) for customer.subscription.* events, with the
+-- subscription's current state as fetched from Stripe. Returns what happened, and records it on
+-- the event: applied, duplicate (event seen before), stale (older than the state already
+-- applied), unknown_workspace, customer_mismatch, other_subscription (another subscription of
+-- the workspace is still live), unknown_price.
+--
+-- What the workspace may use follows the status: a paid plan's SKU limit applies while the
+-- subscription is active or past due (a grace period). While Stripe's trial runs (someone paid
+-- before our trial ended), or once it is canceled, unpaid, incomplete or paused, the trial's
+-- limit applies; `plan` still names the plan subscribed to.
 create or replace function apply_stripe_subscription(
   p_event_id text,
   p_event_type text,
@@ -105,6 +153,7 @@ create or replace function apply_stripe_subscription(
   p_lookup_key text,
   p_price text,
   p_cancel_at_period_end boolean,
+  p_cancel_at timestamptz,
   p_current_period_end timestamptz,
   p_trial_end timestamptz
 )
@@ -113,46 +162,66 @@ language plpgsql security definer set search_path = '' as $$
 declare
   s public.subscriptions;
   v_plan public.billing_plans;
+  v_trial public.billing_plans;
   v_workspace uuid;
+  v_outcome text;
 begin
   insert into public.stripe_events (id, type) values (p_event_id, p_event_type)
   on conflict (id) do nothing;
   if not found then return 'duplicate'; end if;
 
-  -- The workspace named in the subscription's metadata (set by our Checkout), else the one the
-  -- customer already belongs to.
-  select w.id into v_workspace from public.workspaces w
-  where w.id = p_workspace and w.deleted_at is null;
-  if v_workspace is null then
-    select s2.workspace_id into v_workspace from public.subscriptions s2
-    where s2.stripe_customer_id = p_customer;
-  end if;
-  if v_workspace is null then return 'unknown_workspace'; end if;
-
-  select * into s from public.subscriptions where workspace_id = v_workspace for update;
-  if not found then return 'unknown_workspace'; end if;
-  -- A workspace keeps one Stripe customer; another customer's events never change it.
-  if s.stripe_customer_id is not null and s.stripe_customer_id <> p_customer then
-    return 'customer_mismatch';
-  end if;
-  if s.stripe_event_at is not null and p_event_created < s.stripe_event_at then
-    return 'stale';
-  end if;
-  select * into v_plan from public.billing_plans b where b.lookup_key = p_lookup_key;
-  if not found then return 'unknown_price'; end if;
   if p_status not in ('trialing', 'active', 'past_due', 'canceled', 'unpaid', 'incomplete',
                       'incomplete_expired', 'paused') then
     raise exception 'invalid_status' using errcode = '22023';
   end if;
 
+  -- The workspace named in the subscription's metadata (set by our Checkout), else the one the
+  -- customer is linked to; never a deleted workspace.
+  select w.id into v_workspace from public.workspaces w
+  where w.id = p_workspace and w.deleted_at is null;
+  if v_workspace is null then
+    select s2.workspace_id into v_workspace from public.subscriptions s2
+    join public.workspaces w on w.id = s2.workspace_id and w.deleted_at is null
+    where s2.stripe_customer_id = p_customer;
+  end if;
+
+  if v_workspace is null then
+    v_outcome := 'unknown_workspace';
+  else
+    select * into s from public.subscriptions where workspace_id = v_workspace for update;
+    select * into v_plan from public.billing_plans b where b.lookup_key = p_lookup_key;
+    if s.workspace_id is null then
+      v_outcome := 'unknown_workspace';
+    -- A workspace keeps one Stripe customer; another customer's events never change it.
+    elsif s.stripe_customer_id is not null and s.stripe_customer_id <> p_customer then
+      v_outcome := 'customer_mismatch';
+    -- While one subscription is live, another one's events don't replace it.
+    elsif s.stripe_subscription_id is not null and s.stripe_subscription_id <> p_subscription
+          and s.status not in ('canceled', 'incomplete_expired') then
+      v_outcome := 'other_subscription';
+    elsif s.stripe_event_at is not null and p_event_created < s.stripe_event_at then
+      v_outcome := 'stale';
+    elsif v_plan.plan is null then
+      v_outcome := 'unknown_price';
+    end if;
+  end if;
+
+  if v_outcome is not null then
+    update public.stripe_events set outcome = v_outcome where id = p_event_id;
+    return v_outcome;
+  end if;
+
+  select * into v_trial from public.billing_plans b where b.plan = 'trial';
   update public.subscriptions set
     stripe_customer_id = p_customer,
     stripe_subscription_id = p_subscription,
     stripe_price_id = p_price,
     plan = v_plan.plan,
-    sku_limit = v_plan.sku_limit,
+    sku_limit = case when p_status in ('active', 'past_due') then v_plan.sku_limit
+                     else v_trial.sku_limit end,
     status = p_status,
     cancel_at_period_end = coalesce(p_cancel_at_period_end, false),
+    cancel_at = p_cancel_at,
     current_period_end = p_current_period_end,
     trial_ends_at = coalesce(p_trial_end, s.trial_ends_at),
     stripe_event_at = p_event_created,
@@ -161,12 +230,15 @@ begin
 
   insert into public.audit_log (workspace_id, actor_id, action, entity, data)
   values (v_workspace, null, 'billing.subscription', 'subscription',
-    jsonb_build_object('event', p_event_type, 'plan', v_plan.plan, 'status', p_status,
+    jsonb_build_object('event_id', p_event_id, 'event', p_event_type,
+      'subscription', p_subscription, 'customer', p_customer, 'price', p_price,
+      'plan', v_plan.plan, 'status', p_status,
       'cancel_at_period_end', coalesce(p_cancel_at_period_end, false)));
+  update public.stripe_events set outcome = 'applied' where id = p_event_id;
   return 'applied';
 end $$;
 
 revoke execute on function apply_stripe_subscription(text, text, timestamptz, uuid, text, text,
-  text, text, text, boolean, timestamptz, timestamptz) from public, anon, authenticated;
+  text, text, text, boolean, timestamptz, timestamptz, timestamptz) from public, anon, authenticated;
 grant execute on function apply_stripe_subscription(text, text, timestamptz, uuid, text, text,
-  text, text, text, boolean, timestamptz, timestamptz) to service_role;
+  text, text, text, boolean, timestamptz, timestamptz, timestamptz) to service_role;

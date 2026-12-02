@@ -16,15 +16,16 @@ const eslintConfig = defineConfig([
     "lib/supabase/types.ts",
   ]),
   {
-    // docs/03-security.md: the service-role key never reaches client code.
+    // docs/03-security.md: server secrets (the Supabase service-role/secret key, the Anthropic and
+    // Stripe keys) never reach client code.
     rules: {
       "no-restricted-syntax": [
         "error",
         {
           selector:
-            "Program:has(ExpressionStatement[directive='use client']) :matches(Identifier[name=/SERVICE_ROLE/], Literal[value=/SERVICE_ROLE/], TemplateElement[value.raw=/SERVICE_ROLE/])",
+            "Program:has(ExpressionStatement[directive='use client']) :matches(Identifier[name=/SERVICE_ROLE|SUPABASE_SECRET_KEY|ANTHROPIC_API_KEY|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET/], Literal[value=/SERVICE_ROLE|SUPABASE_SECRET_KEY|ANTHROPIC_API_KEY|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET/], TemplateElement[value.raw=/SERVICE_ROLE|SUPABASE_SECRET_KEY|ANTHROPIC_API_KEY|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET/])",
           message:
-            "The service-role key is server-only; never read it in a client component.",
+            "Server secrets are server-only; never read one in a client component.",
         },
       ],
     },

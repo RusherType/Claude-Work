@@ -24,16 +24,22 @@ export const STATUS_WORDS: Record<string, string> = {
 export const statusWords = (status: string) =>
   Object.hasOwn(STATUS_WORDS, status) ? STATUS_WORDS[status] : status;
 
-type SubscriptionState = {
-  status: string;
-  stripe_subscription_id: string | null;
-};
+/** Stripe statuses of a subscription that still exists (and still bills, or will). */
+export const LIVE_STATUSES = new Set([
+  "trialing",
+  "active",
+  "past_due",
+  "unpaid",
+  "incomplete",
+  "paused",
+]);
 
-/** A Stripe subscription that still exists: change it in the portal, don't start another. */
-export const hasLiveSubscription = (s: SubscriptionState) =>
-  !!s.stripe_subscription_id &&
-  s.status !== "canceled" &&
-  s.status !== "incomplete_expired";
+/**
+ * A Stripe subscription that still exists: change it in the portal, don't start another. Read
+ * from the plan and status members can see (the trial row is never a Stripe subscription).
+ */
+export const hasLiveSubscription = (s: { plan: string; status: string }) =>
+  s.plan !== "trial" && LIVE_STATUSES.has(s.status);
 
 const DAY = 86_400_000;
 

@@ -1184,17 +1184,20 @@ export type Database = {
       stripe_events: {
         Row: {
           id: string;
+          outcome: string | null;
           received_at: string;
           type: string;
         };
         ComputedFields: never;
         Insert: {
           id: string;
+          outcome?: string | null;
           received_at?: string;
           type: string;
         };
         Update: {
           id?: string;
+          outcome?: string | null;
           received_at?: string;
           type?: string;
         };
@@ -1202,6 +1205,7 @@ export type Database = {
       };
       subscriptions: {
         Row: {
+          cancel_at: string | null;
           cancel_at_period_end: boolean;
           current_period_end: string | null;
           plan: string;
@@ -1217,6 +1221,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          cancel_at?: string | null;
           cancel_at_period_end?: boolean;
           current_period_end?: string | null;
           plan?: string;
@@ -1231,6 +1236,7 @@ export type Database = {
           workspace_id: string;
         };
         Update: {
+          cancel_at?: string | null;
           cancel_at_period_end?: boolean;
           current_period_end?: string | null;
           plan?: string;
@@ -1595,6 +1601,7 @@ export type Database = {
       };
       apply_stripe_subscription: {
         Args: {
+          p_cancel_at: string;
           p_cancel_at_period_end: boolean;
           p_current_period_end: string;
           p_customer: string;
@@ -1702,6 +1709,10 @@ export type Database = {
         Returns: boolean;
       };
       is_valid_profile_name: { Args: { p_name: string }; Returns: boolean };
+      link_stripe_customer: {
+        Args: { p_customer: string; p_workspace: string };
+        Returns: string;
+      };
       match_rulings: {
         Args: { hts_prefix?: string; k?: number; query_embedding: string };
         Returns: {

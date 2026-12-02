@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { isOwner } from "@/lib/auth/roles";
 import {
   daysLeft,
   hasLiveSubscription,
@@ -35,8 +36,9 @@ export default async function BillingPage(
   const [sub, plans, products] = await Promise.all([
     supabase
       .from("subscriptions")
+      // Members can read these columns only: the Stripe ids stay server-side.
       .select(
-        "plan, status, sku_limit, trial_ends_at, current_period_end, cancel_at_period_end, stripe_subscription_id",
+        "plan, status, sku_limit, trial_ends_at, current_period_end, cancel_at_period_end, cancel_at",
       )
       .eq("workspace_id", ws)
       .maybeSingle(),
@@ -54,9 +56,13 @@ export default async function BillingPage(
   if (!sub.data) throw new Error("This workspace has no subscription record");
 
   const s = sub.data;
-  const canManage =
-    ctx.workspace.role === "owner" || ctx.workspace.role === "admin";
+  // Billing and plan changes are the owner's (docs/03-security.md).
+  const canManage = isOwner(ctx.workspace.role);
   const live = hasLiveSubscription(s);
+  // Back from Checkout before Stripe's webhook has landed: no second "Choose" in the meantime.
+  const justPaid = checkout === "success";
+  const cancelsOn =
+    s.cancel_at ?? (s.cancel_at_period_end ? s.current_period_end : null);
   const current = plans.data.find((p) => p.plan === s.plan);
   const paid = plans.data.filter((p) => isPaidPlan(p.plan));
   const used = products.count ?? 0;
@@ -102,12 +108,9 @@ export default async function BillingPage(
               : `Your free trial ended on ${day(s.trial_ends_at)}. Choose a plan to keep classifying.`}
           </p>
         )}
-        {!onTrial && s.current_period_end && live && (
-          <p>
-            {s.cancel_at_period_end
-              ? `Cancels on ${day(s.current_period_end)}.`
-              : `Renews on ${day(s.current_period_end)}.`}
-          </p>
+        {!onTrial && live && cancelsOn && <p>Cancels on {day(cancelsOn)}.</p>}
+        {!onTrial && live && !cancelsOn && s.current_period_end && (
+          <p>Renews on {day(s.current_period_end)}.</p>
         )}
         {s.status === "past_due" && (
           <p role="alert" className="text-risk">
@@ -118,7 +121,8 @@ export default async function BillingPage(
           {used.toLocaleString("en-US")} of{" "}
           {s.sku_limit.toLocaleString("en-US")} SKUs in use.
         </p>
-        {canManage && live && (
+        {/* Any plan that went through Stripe has a customer: card, invoices, changes. */}
+        {canManage && !onTrial && (
           <div className="pt-1">
             <ManageBilling />
           </div>
@@ -131,7 +135,7 @@ export default async function BillingPage(
         </h2>
         {!canManage && (
           <p className="text-muted text-sm">
-            Only an owner or admin can change the plan.
+            Only the owner can change the plan.
           </p>
         )}
         <ul className="grid gap-4 md:grid-cols-3">
@@ -166,7 +170,7 @@ export default async function BillingPage(
                   <p className="text-confirmed text-sm font-medium">
                     Your plan
                   </p>
-                ) : canManage && !live ? (
+                ) : canManage && !live && !justPaid ? (
                   <ChoosePlan plan={p.plan} name={p.name} />
                 ) : null}
               </div>

@@ -4,6 +4,7 @@
 //
 // The prices must match billing_plans in supabase/migrations/0009_billing.sql (a unit test
 // checks this), because the billing page shows those while Stripe charges these.
+import { pathToFileURL } from "node:url";
 import Stripe from "stripe";
 
 export const PLANS = [
@@ -56,7 +57,11 @@ export async function setUpPlans(stripe, log = console.log) {
   return problems;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Run directly (not imported by the test). pathToFileURL, so a path with spaces still matches.
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   const key = process.env.STRIPE_SECRET_KEY;
   if (!key) {
     console.error(

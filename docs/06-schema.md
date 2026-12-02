@@ -289,13 +289,28 @@ Tenant data is scoped by `workspace_id` and protected by RLS; shared reference d
     (`start_trial`): plan `trial`, status `trialing`, the trial's SKU limit, ending 14 days on.
     `plan`, `sku_limit` and `status` are `not null`; `status` is one of Stripe's statuses and
     `plan` references `billing_plans`.
-  - Only `apply_stripe_subscription` (service role only) changes it, from verified Stripe
-    subscription events: it records the event id in `stripe_events` first (a redelivery returns
-    `duplicate`), finds the workspace from the subscription's metadata or else its Stripe
-    customer, never moves a workspace to another customer (`customer_mismatch`), ignores events
-    older than the last one applied (`stale`), takes the plan and SKU limit from the price's
-    lookup key (`unknown_price` otherwise) and writes a `billing.subscription` audit row.
-  - Enforcing the SKU limit and the trial-end paywall is CD-091.
+  - Members can read `plan`, `sku_limit`, `status`, the trial, period and cancellation dates
+    (column grants); the Stripe customer, subscription and price ids are server-side only.
+  - `link_stripe_customer(workspace, customer)` (service role only): Checkout creates the
+    workspace's Stripe customer once and links it before the first Checkout (`linked`,
+    `already_linked`, `mismatch` when another is linked, `unknown_workspace` for a missing or
+    deleted one). A workspace has one Stripe customer.
+  - Only `apply_stripe_subscription` (service role only) changes the rest, with the
+    subscription's current state as the webhook fetches it from Stripe: it records the event id
+    in `stripe_events` first (a redelivery returns `duplicate`), finds the workspace from the
+    subscription's metadata or else its customer (never a deleted workspace), never moves a
+    workspace to another customer (`customer_mismatch`), ignores another subscription's events
+    while one is live (`other_subscription`), ignores events older than the last one applied
+    (`stale`), takes the plan from the price's lookup key (`unknown_price` otherwise), stores
+    the outcome on the event and writes a `billing.subscription` audit row with the event,
+    subscription, customer and price ids.
+  - **What a workspace may use follows the status:** a paid plan's SKU limit applies while the
+    subscription is `active` or `past_due` (a grace period); while Stripe's trial runs (someone
+    paid before ours ended: nothing is charged yet) or once it is canceled, unpaid, incomplete or
+    paused, the trial's limit applies. `plan` still names the plan subscribed to.
+  - Enforcing the SKU limit and the trial-end paywall is CD-091; it should gate paid features on
+    `status in ('active', 'past_due')`, and decide on repeated free trials (one per new
+    workspace today).
 
 ## Tests
 

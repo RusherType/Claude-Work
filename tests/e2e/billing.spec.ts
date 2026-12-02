@@ -17,12 +17,9 @@ test.describe("billing", () => {
     request,
   }, testInfo) => {
     const company = `Billing ${testInfo.project.name} ${Date.now()}`;
+    const email = uniqueEmail("billing", testInfo.project.name);
     await page.goto("/app");
-    await signInFromSignInPage(
-      page,
-      request,
-      uniqueEmail("billing", testInfo.project.name),
-    );
+    await signInFromSignInPage(page, request, email);
     await page.getByLabel("Company name").fill(company);
     await page.getByLabel("Home country").selectOption("US");
     await page.getByLabel("I sell to US shoppers from abroad").check();
@@ -58,6 +55,13 @@ test.describe("billing", () => {
         page.getByRole("alert").filter({ hasText: /isn't set up yet/ }),
       ).toBeVisible({ timeout: 2000 });
     }).toPass();
+
+    // Back from Checkout before the webhook has landed: no second "Choose" meanwhile.
+    await page.goto("/app/settings/billing?checkout=success");
+    await expect(page.getByTestId("current-plan")).toHaveText(
+      "Free trial · Trial",
+    );
+    await expect(page.getByRole("button", { name: /^Choose / })).toHaveCount(0);
 
     // As the webhook would record a paid Growth plan.
     await withLocalDb((db) =>
@@ -100,5 +104,42 @@ test.describe("billing", () => {
     await expect(
       page.getByText("Your last payment failed.", { exact: false }),
     ).toBeVisible();
+
+    // Billing is the owner's (docs/03-security.md): as an admin, the page only shows it.
+    await withLocalDb(async (db) => {
+      await db.query("begin");
+      try {
+        // Another owner first, so the workspace keeps one (checked at commit).
+        await db.query(
+          `with u as (
+             insert into auth.users (id, email, aud, role)
+             values (gen_random_uuid(), 'owner2-' || $2, 'authenticated', 'authenticated')
+             returning id)
+           insert into public.memberships (workspace_id, user_id, role)
+           select w.id, u.id, 'owner' from public.workspaces w, u where w.name = $1`,
+          [company, email],
+        );
+        await db.query(
+          `update public.memberships m set role = 'admin'
+           from auth.users u, public.workspaces w
+           where m.user_id = u.id and u.email = $2 and m.workspace_id = w.id and w.name = $1`,
+          [company, email],
+        );
+        await db.query("commit");
+      } catch (e) {
+        await db.query("rollback");
+        throw e;
+      }
+    });
+    await page.reload();
+    await expect(
+      page.getByText("Only the owner can change the plan."),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Manage billing" }),
+    ).toHaveCount(0);
+    await expect(page.getByTestId("current-plan")).toHaveText(
+      "Growth · Payment failed",
+    );
   });
 });

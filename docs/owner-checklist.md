@@ -127,6 +127,8 @@ session" prompt from `docs/10-master-prompt.md`.
   - Settings → Billing → Customer portal: activate it in test mode (allow plan changes between
     the three prices, card updates, invoices and cancellation).
   - `SUPABASE_SECRET_KEY` must be set where the app runs: the webhook writes billing with it.
+    (`.env.example` still names it `SUPABASE_SERVICE_ROLE_KEY`; the app reads either, but
+    please rename it there: Claude doesn't open `.env` files.)
 - [ ] **Upstash Redis** (upstash.com, free): rate limits.
   - Cloud env and Vercel: `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`.
 - [ ] **Cloudflare Turnstile** (free): CAPTCHA on sign-in and the demo.

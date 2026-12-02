@@ -38,14 +38,22 @@ describe("billing rules", () => {
     ).toBeUndefined();
   });
 
-  it("knows when a Stripe subscription still exists", () => {
-    const live = (status: string, id: string | null = "sub_1") =>
-      hasLiveSubscription({ status, stripe_subscription_id: id });
-    expect(live("active")).toBe(true);
-    expect(live("past_due")).toBe(true);
+  it("knows when a Stripe subscription still exists, from what members can see", () => {
+    const live = (status: string, plan = "growth") =>
+      hasLiveSubscription({ status, plan });
+    for (const status of [
+      "active",
+      "past_due",
+      "trialing",
+      "unpaid",
+      "incomplete",
+      "paused",
+    ])
+      expect(live(status), status).toBe(true);
     expect(live("canceled")).toBe(false);
     expect(live("incomplete_expired")).toBe(false);
-    expect(live("trialing", null)).toBe(false);
+    // Our own trial is never a Stripe subscription.
+    expect(live("trialing", "trial")).toBe(false);
   });
 
   it("names statuses, and shows an unknown one as it is", () => {

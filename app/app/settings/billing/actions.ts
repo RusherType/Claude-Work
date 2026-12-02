@@ -2,45 +2,59 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import type Stripe from "stripe";
 import { z } from "zod";
+import { isOwner } from "@/lib/auth/roles";
 import {
   carriedTrialEnd,
   hasLiveSubscription,
+  LIVE_STATUSES,
   PAID_PLANS,
 } from "@/lib/billing/plans";
 import { getStripe } from "@/lib/billing/stripe";
 import { siteUrl } from "@/lib/env";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace";
 
-// CD-090: start Stripe Checkout for a plan, or open the Customer Portal. Owners and admins only.
-// Nothing here writes billing state: Stripe's webhook does, once payment is confirmed.
+// CD-090: start Stripe Checkout for a plan, or open the Customer Portal. The workspace owner only
+// (docs/03-security.md: billing and plan changes are the owner's). Checkout always uses the
+// workspace's one Stripe customer, created and linked first. Billing state itself is written
+// only by Stripe's webhook, once payment is confirmed.
 
 export type BillingState =
   { status: "idle" } | { status: "error"; message: string };
 
 const ENDED = "Your session has ended. Sign in again.";
+const OWNER_ONLY = "Only the owner can change the plan.";
 const NOT_SET_UP =
   "Billing isn't set up yet. Try again later, or contact us to subscribe.";
 const STRIPE_DOWN = "Couldn't reach our payment provider. Try again.";
+const HAS_PLAN = "You already have a plan. Use Manage billing to change it.";
+
+/** Stripe failures are logged without personal data, so they can be looked into. */
+const logStripeError = (where: string, e: unknown) =>
+  console.error("stripe call failed", {
+    where,
+    type: (e as Stripe.errors.StripeError)?.type,
+    code: (e as Stripe.errors.StripeError)?.code,
+    requestId: (e as Stripe.errors.StripeError)?.requestId,
+  });
 
 async function billingContext() {
   const ctx = await getWorkspaceContext();
   const supabase = await createClient();
   if (!ctx?.workspace || !supabase) return { error: ENDED } as const;
-  if (ctx.workspace.role !== "owner" && ctx.workspace.role !== "admin")
-    return {
-      error: "Only an owner or admin can change the plan.",
-    } as const;
+  if (!isOwner(ctx.workspace.role)) return { error: OWNER_ONLY } as const;
   const stripe = getStripe();
-  if (!stripe) return { error: NOT_SET_UP } as const;
+  // The Stripe ids are hidden from members (column grants), so they are read with the service
+  // role, after the owner check above.
+  const admin = createAdminClient();
   const base = await baseUrl();
-  if (!base) return { error: NOT_SET_UP } as const;
-  const { data: sub, error } = await supabase
+  if (!stripe || !admin || !base) return { error: NOT_SET_UP } as const;
+  const { data: sub, error } = await admin
     .from("subscriptions")
-    .select(
-      "plan, status, trial_ends_at, stripe_customer_id, stripe_subscription_id",
-    )
+    .select("plan, status, trial_ends_at, stripe_customer_id")
     .eq("workspace_id", ctx.workspace.id)
     .maybeSingle();
   if (error || !sub)
@@ -48,7 +62,7 @@ async function billingContext() {
       error:
         "Couldn't load your plan because of a problem on our side. Try again.",
     } as const;
-  return { ctx, supabase, stripe, base, sub } as const;
+  return { ctx, supabase, stripe, admin, base, sub } as const;
 }
 
 /** Where Stripe sends people back: the configured site, else (outside production) this origin. */
@@ -70,11 +84,7 @@ export async function startCheckout(
   if (!parsed.success) return { status: "error", message: "Choose a plan." };
   const c = await billingContext();
   if ("error" in c) return { status: "error", message: c.error ?? ENDED };
-  if (hasLiveSubscription(c.sub))
-    return {
-      status: "error",
-      message: "You already have a plan. Use Manage billing to change it.",
-    };
+  if (hasLiveSubscription(c.sub)) return { status: "error", message: HAS_PLAN };
 
   const { data: plan } = await c.supabase
     .from("billing_plans")
@@ -87,6 +97,41 @@ export async function startCheckout(
   const trialEnd = carriedTrialEnd(c.sub);
   let url: string | null;
   try {
+    // One Stripe customer per workspace, created once (the idempotency key makes a second tab
+    // or a double click get the same one) and linked before Checkout.
+    let customer = c.sub.stripe_customer_id;
+    if (!customer) {
+      const created = await c.stripe.customers.create(
+        {
+          ...(c.ctx.user.email ? { email: c.ctx.user.email } : {}),
+          name: c.ctx.workspace.name,
+          metadata: { workspace_id: workspace },
+        },
+        { idempotencyKey: `clearduty-customer-${workspace}` },
+      );
+      const { data: linked, error } = await c.admin.rpc(
+        "link_stripe_customer",
+        { p_workspace: workspace, p_customer: created.id },
+      );
+      if (error || (linked !== "linked" && linked !== "already_linked")) {
+        console.error("stripe customer not linked", {
+          workspace,
+          outcome: linked,
+          code: error?.code,
+        });
+        return { status: "error", message: STRIPE_DOWN };
+      }
+      customer = created.id;
+    }
+    // The webhook may not have landed yet: ask Stripe whether this customer already pays.
+    const existing = await c.stripe.subscriptions.list({
+      customer,
+      status: "all",
+      limit: 10,
+    });
+    if (existing.data.some((s) => LIVE_STATUSES.has(s.status)))
+      return { status: "error", message: HAS_PLAN };
+
     const prices = await c.stripe.prices.list({
       lookup_keys: [plan.lookup_key],
       active: true,
@@ -97,11 +142,7 @@ export async function startCheckout(
     const session = await c.stripe.checkout.sessions.create({
       mode: "subscription",
       line_items: [{ price: price.id, quantity: 1 }],
-      ...(c.sub.stripe_customer_id
-        ? { customer: c.sub.stripe_customer_id }
-        : c.ctx.user.email
-          ? { customer_email: c.ctx.user.email }
-          : {}),
+      customer,
       client_reference_id: workspace,
       metadata: { workspace_id: workspace },
       subscription_data: {
@@ -113,7 +154,8 @@ export async function startCheckout(
       cancel_url: `${c.base}/app/settings/billing?checkout=cancelled`,
     });
     url = session.url;
-  } catch {
+  } catch (e) {
+    logStripeError("checkout", e);
     return { status: "error", message: STRIPE_DOWN };
   }
   if (!url) return { status: "error", message: STRIPE_DOWN };
@@ -135,7 +177,8 @@ export async function openPortal(): Promise<BillingState> {
       return_url: `${c.base}/app/settings/billing`,
     });
     url = portal.url;
-  } catch {
+  } catch (e) {
+    logStripeError("portal", e);
     return { status: "error", message: STRIPE_DOWN };
   }
   redirect(url);

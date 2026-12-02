@@ -1,11 +1,42 @@
 import { describe, expect, it } from "vitest";
-import { subscriptionEvent, WS } from "./fixtures";
-import { readStripeEvent } from "./webhook";
+import { subscription, subscriptionEvent, WS } from "@/tests/fixtures/stripe";
+import { readStripeEvent, subscriptionUpdate } from "./webhook";
+
+const ref = {
+  id: "evt_1Abc",
+  type: "customer.subscription.updated",
+  created: 1_764_583_200,
+};
 
 describe("readStripeEvent", () => {
-  it("reads a subscription event into the database function's arguments", () => {
+  it("names the subscription to fetch from a subscription event", () => {
     expect(readStripeEvent(subscriptionEvent())).toEqual({
       kind: "subscription",
+      event: ref,
+      subscriptionId: "sub_1Abc",
+    });
+  });
+
+  it("ignores other event types, and refuses shapes it doesn't expect", () => {
+    expect(
+      readStripeEvent(subscriptionEvent({ type: "invoice.paid" })),
+    ).toEqual({ kind: "ignored", event: { ...ref, type: "invoice.paid" } });
+    expect(
+      readStripeEvent({ ...subscriptionEvent(), id: "1; drop table" }),
+    ).toEqual({ kind: "invalid", reason: "event" });
+    expect(
+      readStripeEvent({ ...subscriptionEvent(), created: "yesterday" }),
+    ).toMatchObject({ kind: "invalid" });
+    expect(
+      readStripeEvent(subscriptionEvent({}, { id: "cus_wrong" })),
+    ).toMatchObject({ kind: "invalid", reason: "subscription id" });
+  });
+});
+
+describe("subscriptionUpdate", () => {
+  it("reads the fetched subscription into the database function's arguments", () => {
+    expect(subscriptionUpdate(ref, subscription())).toEqual({
+      kind: "update",
       update: {
         p_event_id: "evt_1Abc",
         p_event_type: "customer.subscription.updated",
@@ -17,63 +48,57 @@ describe("readStripeEvent", () => {
         p_lookup_key: "clearduty_growth_monthly",
         p_price: "price_1Growth",
         p_cancel_at_period_end: false,
+        p_cancel_at: null,
         p_current_period_end: "2026-01-01T10:00:00.000Z",
         p_trial_end: null,
       },
     });
   });
 
-  it("accepts an expanded customer, a trial end, and no usable workspace id", () => {
-    const read = readStripeEvent(
-      subscriptionEvent(
-        {},
-        {
+  it("accepts an expanded customer, dates to cancel and end the trial, and no usable workspace id", () => {
+    expect(
+      subscriptionUpdate(
+        ref,
+        subscription({
           customer: { id: "cus_1Abc", object: "customer" },
           trial_end: 1_765_000_000,
+          cancel_at: 1_766_000_000,
           metadata: { workspace_id: "not-a-uuid" },
-        },
+        }),
       ),
-    );
-    expect(read).toMatchObject({
-      kind: "subscription",
+    ).toMatchObject({
+      kind: "update",
       update: {
         p_customer: "cus_1Abc",
         p_workspace: null,
         p_trial_end: new Date(1_765_000_000 * 1000).toISOString(),
+        p_cancel_at: new Date(1_766_000_000 * 1000).toISOString(),
       },
     });
   });
 
-  it("ignores other event types", () => {
-    expect(
-      readStripeEvent(subscriptionEvent({ type: "invoice.paid" })),
-    ).toEqual({ kind: "ignored", type: "invoice.paid" });
-  });
-
-  it("refuses shapes it doesn't expect", () => {
-    for (const [event, reason] of [
-      [{ ...subscriptionEvent(), id: "1; drop table" }, "event"],
-      [{ ...subscriptionEvent(), created: "yesterday" }, "event"],
-      [subscriptionEvent({}, { id: "cus_wrong" }), "subscription"],
-      [subscriptionEvent({}, { items: { data: [] } }), "subscription"],
-      [subscriptionEvent({}, { customer: 42 }), "subscription"],
+  it("refuses an unknown status, a price without our lookup key and other shapes", () => {
+    for (const [object, reason] of [
+      [subscription({ status: "frozen" }), "subscription"],
+      [subscription({ items: { data: [] } }), "subscription"],
+      [subscription({ customer: 42 }), "subscription"],
       [
-        subscriptionEvent(
-          {},
-          {
-            items: {
-              data: [
-                {
-                  current_period_end: 1,
-                  price: { id: "price_x", lookup_key: null },
-                },
-              ],
-            },
+        subscription({
+          items: {
+            data: [
+              {
+                current_period_end: 1,
+                price: { id: "price_x", lookup_key: null },
+              },
+            ],
           },
-        ),
+        }),
         "price",
       ],
     ] as [unknown, string][])
-      expect(readStripeEvent(event)).toEqual({ kind: "invalid", reason });
+      expect(subscriptionUpdate(ref, object)).toEqual({
+        kind: "invalid",
+        reason,
+      });
   });
 });
