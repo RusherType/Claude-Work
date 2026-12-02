@@ -101,17 +101,19 @@ export async function startCheckout(
     // or a double click get the same one) and linked before Checkout.
     let customer = c.sub.stripe_customer_id;
     if (!customer) {
+      // Only what never changes goes with the key: Stripe refuses a reused key with other
+      // values, so a retry after the owner or the name changed would fail for a day.
       const created = await c.stripe.customers.create(
-        {
-          ...(c.ctx.user.email ? { email: c.ctx.user.email } : {}),
-          name: c.ctx.workspace.name,
-          metadata: { workspace_id: workspace },
-        },
+        { metadata: { workspace_id: workspace } },
         { idempotencyKey: `clearduty-customer-${workspace}` },
       );
       const { data: linked, error } = await c.admin.rpc(
         "link_stripe_customer",
-        { p_workspace: workspace, p_customer: created.id },
+        {
+          p_workspace: workspace,
+          p_customer: created.id,
+          p_actor: c.ctx.user.id,
+        },
       );
       if (error || (linked !== "linked" && linked !== "already_linked")) {
         console.error("stripe customer not linked", {
@@ -122,15 +124,33 @@ export async function startCheckout(
         return { status: "error", message: STRIPE_DOWN };
       }
       customer = created.id;
+      if (linked === "linked") {
+        // Contact details for invoices. Checkout asks for an email itself if this fails.
+        await c.stripe.customers
+          .update(customer, {
+            ...(c.ctx.user.email ? { email: c.ctx.user.email } : {}),
+            name: c.ctx.workspace.name,
+          })
+          .catch((e: unknown) => logStripeError("customer details", e));
+      }
     }
-    // The webhook may not have landed yet: ask Stripe whether this customer already pays.
+    // The webhook may not have landed yet: ask Stripe whether this customer already pays
+    // (without a status, Stripe lists every subscription not yet canceled).
     const existing = await c.stripe.subscriptions.list({
       customer,
-      status: "all",
-      limit: 10,
+      limit: 100,
     });
     if (existing.data.some((s) => LIVE_STATUSES.has(s.status)))
       return { status: "error", message: HAS_PLAN };
+    // Only the newest Checkout can be paid: one left open in another tab could otherwise start
+    // a second subscription.
+    const open = await c.stripe.checkout.sessions.list({
+      customer,
+      status: "open",
+      limit: 100,
+    });
+    for (const session of open.data)
+      await c.stripe.checkout.sessions.expire(session.id);
 
     const prices = await c.stripe.prices.list({
       lookup_keys: [plan.lookup_key],

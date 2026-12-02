@@ -43,7 +43,7 @@ const sub = async (w = ws) =>
 type Event = {
   id?: string;
   type?: string;
-  created?: string;
+  fetchedAt?: string;
   workspace?: string | null;
   customer?: string;
   subscription?: string;
@@ -65,7 +65,7 @@ async function apply(e: Event = {}) {
       [
         e.id ?? `evt_${randomUUID().replace(/-/g, "")}`,
         e.type ?? "customer.subscription.updated",
-        e.created ?? "2026-12-01T10:00:00Z",
+        e.fetchedAt ?? "2026-12-01T10:00:00Z",
         e.workspace === undefined ? ws : e.workspace,
         e.customer ?? "cus_A",
         e.subscription ?? "sub_A",
@@ -78,6 +78,20 @@ async function apply(e: Event = {}) {
         e.trialEnd ?? null,
       ],
     );
+  } finally {
+    await db.query("reset role");
+  }
+}
+/** link_stripe_customer as the service role, for the workspace's owner. */
+async function link_(customer: string) {
+  await db.query("set local role service_role");
+  try {
+    const r = await db.query("select link_stripe_customer($1, $2, $3) as r", [
+      ws,
+      customer,
+      user.owner,
+    ]);
+    return r.rows[0].r as string;
   } finally {
     await db.query("reset role");
   }
@@ -235,20 +249,20 @@ describeDb("billing (live database)", () => {
           );
           expect(error?.code).toBe("42501");
           const link = await try_(
-            "select link_stripe_customer($1, 'cus_mine')",
-            [ws],
+            "select link_stripe_customer($1, 'cus_mine', $2)",
+            [ws, user.owner],
           );
           expect(link.error?.code).toBe("42501");
           await db.query("reset role");
         }
         const { rows } = await db.query(
           `select has_function_privilege('service_role', 'public.apply_stripe_subscription(text, text, timestamptz, uuid, text, text, text, text, text, boolean, timestamptz, timestamptz, timestamptz)', 'execute') as apply,
-                  has_function_privilege('service_role', 'public.link_stripe_customer(uuid, text)', 'execute') as link`,
+                  has_function_privilege('service_role', 'public.link_stripe_customer(uuid, text, uuid)', 'execute') as link`,
         );
         expect(rows[0]).toEqual({ apply: true, link: true });
       }));
 
-    it("applies a paid plan with its limits from the plan data, and audits it", () =>
+    it("applies a paid plan with its limits from the plan data, and audits it without the Stripe ids", () =>
       scenario(async () => {
         expect(await result({ id: "evt_one" })).toBe("applied");
         expect(await sub()).toMatchObject({
@@ -270,28 +284,34 @@ describeDb("billing (live database)", () => {
             data: {
               event_id: "evt_one",
               event: "customer.subscription.updated",
-              subscription: "sub_A",
-              customer: "cus_A",
-              price: "price_growth",
               plan: "growth",
               status: "active",
               cancel_at_period_end: false,
             },
           },
         ]);
+        // The ids are kept where only the service role reads them.
         const events = await db.query(
-          "select outcome from stripe_events where id = 'evt_one'",
+          "select outcome, workspace_id, customer_id, subscription_id, price_id from stripe_events where id = 'evt_one'",
         );
-        expect(events.rows).toEqual([{ outcome: "applied" }]);
+        expect(events.rows).toEqual([
+          {
+            outcome: "applied",
+            workspace_id: ws,
+            customer_id: "cus_A",
+            subscription_id: "sub_A",
+            price_id: "price_growth",
+          },
+        ]);
       }));
 
     it("gives a paid plan's limits only while it is paid for", () =>
       scenario(async () => {
-        const limitAt = async (status: string, created: string) => {
+        const limitAt = async (status: string, fetchedAt: string) => {
           expect(
             await result({
               status,
-              created,
+              fetchedAt,
               lookupKey: "clearduty_pro_monthly",
             }),
           ).toBe("applied");
@@ -322,12 +342,12 @@ describeDb("billing (live database)", () => {
 
     it("ignores another subscription while one is live, and takes a new one after a cancellation", () =>
       scenario(async () => {
-        await result({ created: "2026-12-01T10:00:00Z" });
+        await result({ fetchedAt: "2026-12-01T10:00:00Z" });
         expect(
           await result({
             id: "evt_second",
             subscription: "sub_B",
-            created: "2026-12-01T11:00:00Z",
+            fetchedAt: "2026-12-01T11:00:00Z",
             lookupKey: "clearduty_pro_monthly",
           }),
         ).toBe("other_subscription");
@@ -339,11 +359,11 @@ describeDb("billing (live database)", () => {
           "select outcome from stripe_events where id = 'evt_second'",
         );
         expect(events.rows).toEqual([{ outcome: "other_subscription" }]);
-        await result({ created: "2026-12-01T12:00:00Z", status: "canceled" });
+        await result({ fetchedAt: "2026-12-01T12:00:00Z", status: "canceled" });
         expect(
           await result({
             subscription: "sub_B",
-            created: "2026-12-01T13:00:00Z",
+            fetchedAt: "2026-12-01T13:00:00Z",
             lookupKey: "clearduty_pro_monthly",
           }),
         ).toBe("applied");
@@ -358,7 +378,7 @@ describeDb("billing (live database)", () => {
       scenario(async () => {
         await result({
           id: "evt_new",
-          created: "2026-12-01T10:00:00Z",
+          fetchedAt: "2026-12-01T10:00:00Z",
           lookupKey: "clearduty_pro_monthly",
         });
         expect(
@@ -367,11 +387,11 @@ describeDb("billing (live database)", () => {
             lookupKey: "clearduty_starter_monthly",
           }),
         ).toBe("duplicate");
-        // Delivered late: created before the event already applied.
+        // Two events handled at once: the one whose state was read first lands second.
         expect(
           await result({
             id: "evt_old",
-            created: "2026-12-01T09:00:00Z",
+            fetchedAt: "2026-12-01T09:59:59.800Z",
             status: "canceled",
             lookupKey: "clearduty_starter_monthly",
           }),
@@ -381,15 +401,27 @@ describeDb("billing (live database)", () => {
           sku_limit: 5000,
           status: "active",
         });
+        const stale = await db.query(
+          "select outcome, workspace_id, customer_id, subscription_id, price_id from stripe_events where id = 'evt_old'",
+        );
+        expect(stale.rows).toEqual([
+          {
+            outcome: "stale",
+            workspace_id: ws,
+            customer_id: "cus_A",
+            subscription_id: "sub_A",
+            price_id: "price_growth",
+          },
+        ]);
       }));
 
     it("finds the workspace by customer when the metadata is missing, and never crosses customers", () =>
       scenario(async () => {
-        await result({ created: "2026-12-01T10:00:00Z" });
+        await result({ fetchedAt: "2026-12-01T10:00:00Z" });
         expect(
           await result({
             workspace: null,
-            created: "2026-12-01T11:00:00Z",
+            fetchedAt: "2026-12-01T11:00:00Z",
             status: "past_due",
           }),
         ).toBe("applied");
@@ -398,7 +430,7 @@ describeDb("billing (live database)", () => {
         expect(
           await result({
             customer: "cus_B",
-            created: "2026-12-01T12:00:00Z",
+            fetchedAt: "2026-12-01T12:00:00Z",
             status: "canceled",
           }),
         ).toBe("customer_mismatch");
@@ -419,29 +451,29 @@ describeDb("billing (live database)", () => {
         expect((await sub()).plan).toBe("trial");
         expect((await apply({ status: "bogus" })).error?.code).toBe("22023");
         // Linked to a customer, then deleted: neither the metadata nor the customer finds it.
-        await result({ created: "2026-12-01T10:00:00Z" });
+        await result({ fetchedAt: "2026-12-01T10:00:00Z" });
         await db.query(
           "update workspaces set deleted_at = now() where id = $1",
           [ws],
         );
-        expect(await result({ created: "2026-12-01T11:00:00Z" })).toBe(
+        expect(await result({ fetchedAt: "2026-12-01T11:00:00Z" })).toBe(
           "unknown_workspace",
         );
         expect(
-          await result({ workspace: null, created: "2026-12-01T12:00:00Z" }),
+          await result({ workspace: null, fetchedAt: "2026-12-01T12:00:00Z" }),
         ).toBe("unknown_workspace");
       }));
 
     it("records cancellation at period end and a canceled subscription", () =>
       scenario(async () => {
         await result({
-          created: "2026-12-01T10:00:00Z",
+          fetchedAt: "2026-12-01T10:00:00Z",
           cancelAtPeriodEnd: true,
         });
         expect((await sub()).cancel_at_period_end).toBe(true);
         // Cancelling on a chosen date is a separate field (reviewer finding 8).
         await result({
-          created: "2026-12-01T11:00:00Z",
+          fetchedAt: "2026-12-01T11:00:00Z",
           cancelAt: "2026-12-20T00:00:00Z",
         });
         expect((await sub()).cancel_at).toEqual(
@@ -449,7 +481,7 @@ describeDb("billing (live database)", () => {
         );
         await result({
           type: "customer.subscription.deleted",
-          created: "2026-12-02T10:00:00Z",
+          fetchedAt: "2026-12-02T10:00:00Z",
           status: "canceled",
           periodEnd: null,
         });
@@ -462,12 +494,13 @@ describeDb("billing (live database)", () => {
   });
 
   describe("link_stripe_customer", () => {
-    const link = async (customer: string, w = ws) => {
+    const link = async (customer: string, w = ws, actor = user.owner) => {
       await db.query("set local role service_role");
       try {
-        const r = await try_("select link_stripe_customer($1, $2) as r", [
+        const r = await try_("select link_stripe_customer($1, $2, $3) as r", [
           w,
           customer,
+          actor,
         ]);
         if (r.error) throw r.error;
         return r.rows[0].r as string;
@@ -476,9 +509,19 @@ describeDb("billing (live database)", () => {
       }
     };
 
-    it("links a workspace's first customer once, and never another", () =>
+    it("links a workspace's first customer once, for its owner, and never another", () =>
       scenario(async () => {
+        // Only an owner of that workspace (checked again in the database).
+        expect(await link("cus_first", ws, user.viewer)).toBe("not_owner");
+        expect(await link("cus_first", ws, user.outsider)).toBe("not_owner");
+        expect((await sub()).stripe_customer_id).toBeNull();
         expect(await link("cus_first")).toBe("linked");
+        // Audited as the owner who started Checkout, without the customer id.
+        const audit = await db.query(
+          "select actor_id, data from audit_log where workspace_id = $1 and action = 'billing.customer'",
+          [ws],
+        );
+        expect(audit.rows).toEqual([{ actor_id: user.owner, data: {} }]);
         expect(await link("cus_first")).toBe("already_linked");
         expect(await link("cus_other")).toBe("mismatch");
         expect((await sub()).stripe_customer_id).toBe("cus_first");
@@ -495,6 +538,32 @@ describeDb("billing (live database)", () => {
   });
 
   describe("what members can read", () => {
+    it("shows no Stripe customer, subscription or price id in the audit log", () =>
+      scenario(async () => {
+        await link_("cus_Hidden1");
+        expect(
+          await result({
+            customer: "cus_Hidden1",
+            subscription: "sub_Hidden1",
+            price: "price_Hidden1",
+          }),
+        ).toBe("applied");
+        await signInAs(db, user.viewer);
+        const { rows } = await db.query(
+          "select action, data::text as data from audit_log where workspace_id = $1 and action like 'billing.%' order by id",
+          [ws],
+        );
+        expect(rows.map((r) => r.action)).toEqual([
+          "billing.customer",
+          "billing.subscription",
+        ]);
+        expect(JSON.stringify(rows)).not.toMatch(/Hidden1/);
+        expect((await try_("select * from stripe_events")).error?.code).toBe(
+          "42501",
+        );
+        await db.query("reset role");
+      }));
+
     it("shows the plan and dates but not the Stripe ids", () =>
       scenario(async () => {
         await signInAs(db, user.owner);

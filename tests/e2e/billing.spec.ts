@@ -63,6 +63,26 @@ test.describe("billing", () => {
     );
     await expect(page.getByRole("button", { name: /^Choose / })).toHaveCount(0);
 
+    // Paid for Pro before the trial ended: Stripe's trial runs on, and so do the trial's limits.
+    await withLocalDb((db) =>
+      db.query(
+        `update public.subscriptions s set plan = 'pro', status = 'trialing',
+           trial_ends_at = '2027-01-10T00:00:00Z', current_period_end = '2027-01-10T00:00:00Z'
+         from public.workspaces w where w.id = s.workspace_id and w.name = $1`,
+        [company],
+      ),
+    );
+    await page.goto("/app/settings/billing");
+    await expect(page.getByTestId("current-plan")).toHaveText("Pro · Trial");
+    await expect(page.getByTestId("paid-trial")).toHaveText(
+      "Pro’s limits start on 2027-01-10, when the first payment is taken. Until then the trial’s limits apply.",
+    );
+    await expect(page.getByTestId("sku-usage")).toHaveText(
+      "0 of 100 SKUs in use.",
+    );
+    await expect(page.getByText(/^Renews on/)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Choose / })).toHaveCount(0);
+
     // As the webhook would record a paid Growth plan.
     await withLocalDb((db) =>
       db.query(

@@ -2,8 +2,9 @@
  * CD-090: what a verified Stripe event means for a workspace's subscription. The route has
  * already checked the signature. The event itself is used only to find which subscription
  * changed (and as the idempotency key); the state applied is the subscription as the route
- * fetches it from Stripe at that moment, so events delivered late or out of order can't leave an
- * old state behind, and the shape is the SDK's pinned API version whatever the endpoint's.
+ * fetches it from Stripe at that moment, ordered by when it was fetched, so events delivered
+ * late, out of order or handled at the same time can't leave an old state behind. The shape is
+ * the SDK's pinned API version whatever the endpoint's.
  */
 import { z } from "zod";
 
@@ -64,7 +65,7 @@ const subscriptionSchema = z.object({
 export type SubscriptionUpdate = {
   p_event_id: string;
   p_event_type: string;
-  p_event_created: string;
+  p_fetched_at: string;
   p_workspace: string | null;
   p_customer: string;
   p_subscription: string;
@@ -107,6 +108,7 @@ export type ReadSubscription =
 export function subscriptionUpdate(
   event: EventRef,
   subscription: unknown,
+  fetchedAt: Date,
 ): ReadSubscription {
   const s = subscriptionSchema.safeParse(subscription);
   if (!s.success) return { kind: "invalid", reason: "subscription" };
@@ -119,7 +121,7 @@ export function subscriptionUpdate(
     update: {
       p_event_id: event.id,
       p_event_type: event.type,
-      p_event_created: iso(event.created),
+      p_fetched_at: fetchedAt.toISOString(),
       p_workspace: workspace.success ? workspace.data : null,
       p_customer:
         typeof s.data.customer === "string"

@@ -845,3 +845,32 @@ High). All fixed:
   the owner and an admin.
 - **Later:** per-user rate limits on Checkout and the portal (CD-104); repeated free trials, one
   per new workspace (CD-091).
+
+**CD-090 review and security audit, round 2.** The audit passed (three Lows); the review asked
+for changes (one Medium, the same finding as the audit's first Low). All fixed:
+- **Stripe ids out of the audit log:** round 1 put the customer, subscription and price ids in
+  `audit_log`, which every member reads, so the column grants hid nothing. They now live only
+  in `subscriptions` and `stripe_events` (new `workspace_id`, `customer_id`, `subscription_id`
+  and `price_id` columns, service role only); the audit rows keep the event id, plan and
+  status. A DB test reads the audit log as a viewer, and the isolation test now covers tables
+  that name a workspace but no client may touch.
+- **`link_stripe_customer` checks the owner** again (`not_owner`), and its audit row names the
+  owner who started Checkout instead of the customer.
+- **Only the newest Checkout can be paid:** before creating a session, the customer's open
+  sessions are expired, so two tabs can't both start a subscription. The live-subscription
+  check now lists every subscription not yet canceled (up to 100), not the 10 newest of all.
+- **States apply in the order they were fetched:** `stripe_synced_at` (was `stripe_event_at`)
+  is when the route got the state from Stripe, not when the event was created, so two events
+  from the same second handled at once can't leave the older state.
+- **The customer's idempotent create carries only the workspace id;** email and name are set
+  just after, once, so a retry after the owner or the name changed isn't refused by Stripe.
+- **Paid trial explained:** paying for Pro during our trial keeps the trial's 100 SKUs until
+  the first payment (the audit's rule from round 1); the page now says "Pro's limits start on
+  <date>, when the first payment is taken" instead of "Renews on". Owner decision to revisit:
+  the alternative is to charge at Checkout and end the trial early.
+- **Docs:** `docs/03-security.md` names the key guards as they are now.
+- `0009_billing.sql` was edited in place: it has only ever been applied to local and CI
+  databases. If it was applied anywhere else (a staging project), reset that project's
+  database, or ask and the changes ship as `0010` instead.
+- Mutation checks (each caught): ids back in the audit row, the customer id in the link audit,
+  no owner check, ids not recorded on the event, no stale check.

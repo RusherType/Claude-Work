@@ -75,6 +75,7 @@ describe("POST /api/stripe/webhook", () => {
       }),
     );
     const body = JSON.stringify(subscriptionEvent());
+    const before = Date.now();
     const res = await POST(request(body, signed(body)));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ received: true, outcome: "applied" });
@@ -87,6 +88,10 @@ describe("POST /api/stripe/webhook", () => {
         p_workspace: "11111111-1111-4111-8111-111111111111",
       }),
     );
+    // Ordered by when the state was fetched (now), not by when the event was created (2025).
+    const fetchedAt = Date.parse(rpc.mock.calls[0][1].p_fetched_at);
+    expect(fetchedAt).toBeGreaterThanOrEqual(before);
+    expect(fetchedAt).toBeLessThanOrEqual(Date.now());
   });
 
   it("refuses a missing, wrong, tampered or old signature without reading the event", async () => {

@@ -134,6 +134,8 @@ const INSERT: Record<string, Insert> = {
 const TENANT_TABLES = Object.keys(INSERT);
 // Read-only views over tenant tables (security_invoker, so the tables' policies apply).
 const TENANT_VIEWS = ["catalog_items", "review_queue"];
+// Tables that name a workspace but that no client may touch at all (server code only).
+const PRIVATE_TABLES = ["stripe_events"];
 
 // The id keys that identify the inserted row itself (everything else in Ids is a parent).
 const OWN_ID: Record<string, string[]> = {
@@ -411,7 +413,7 @@ suite("tenant isolation (live database)", () => {
        where table_schema = 'public' and column_name = 'workspace_id' order by 1`,
     );
     expect(rows.map((r) => r.table_name).sort()).toEqual(
-      [...TENANT_TABLES, ...TENANT_VIEWS].sort(),
+      [...TENANT_TABLES, ...TENANT_VIEWS, ...PRIVATE_TABLES].sort(),
     );
     // Views skip the write tests, so only real security-invoker views may be listed as views.
     const views = await db.query(
@@ -429,6 +431,28 @@ suite("tenant isolation (live database)", () => {
     }
     expect(Object.keys(UPDATE_SET).sort()).toEqual([...TENANT_TABLES].sort());
     expect(Object.keys(MAY_INSERT).sort()).toEqual([...TENANT_TABLES].sort());
+  });
+
+  describe.each(PRIVATE_TABLES)("%s (private)", (table) => {
+    it("can't be read or written by any member, outsider or anon", async () => {
+      for (const uid of [...MEMBERS_OF_A, user.outsider, null])
+        for (const sql of [
+          `select 1 from ${table}`,
+          `update ${table} set workspace_id = workspace_id`,
+          `delete from ${table}`,
+          `insert into ${table} (id, type, workspace_id) values ('evt_iso', 'x', '${ws.A}')`,
+        ]) {
+          const err = await as(uid, async () => {
+            try {
+              await db.query(sql);
+              return null;
+            } catch (e) {
+              return (e as { code?: string }).code;
+            }
+          });
+          expect(err, `${uid}: ${sql}`).toBe("42501");
+        }
+    });
   });
 
   describe.each(TENANT_VIEWS)("%s (view)", (view) => {

@@ -67,6 +67,9 @@ export default async function BillingPage(
   const paid = plans.data.filter((p) => isPaidPlan(p.plan));
   const used = products.count ?? 0;
   const onTrial = s.plan === "trial";
+  // Paid before our trial ended: Stripe charges when the trial ends, and the plan's limits start
+  // then (until a payment is taken, the trial's apply).
+  const paidTrial = !onTrial && s.status === "trialing";
   const trialLeft = s.trial_ends_at ? daysLeft(s.trial_ends_at) : 0;
 
   return (
@@ -109,9 +112,18 @@ export default async function BillingPage(
           </p>
         )}
         {!onTrial && live && cancelsOn && <p>Cancels on {day(cancelsOn)}.</p>}
-        {!onTrial && live && !cancelsOn && s.current_period_end && (
-          <p>Renews on {day(s.current_period_end)}.</p>
+        {paidTrial && s.trial_ends_at && (
+          <p data-testid="paid-trial">
+            {current?.name ?? s.plan}&rsquo;s limits start on{" "}
+            {day(s.trial_ends_at)}, when the first payment is taken. Until then
+            the trial&rsquo;s limits apply.
+          </p>
         )}
+        {!onTrial &&
+          live &&
+          !cancelsOn &&
+          !paidTrial &&
+          s.current_period_end && <p>Renews on {day(s.current_period_end)}.</p>}
         {s.status === "past_due" && (
           <p role="alert" className="text-risk">
             Your last payment failed. Update your card in Manage billing.

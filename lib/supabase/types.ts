@@ -1183,25 +1183,45 @@ export type Database = {
       };
       stripe_events: {
         Row: {
+          customer_id: string | null;
           id: string;
           outcome: string | null;
+          price_id: string | null;
           received_at: string;
+          subscription_id: string | null;
           type: string;
+          workspace_id: string | null;
         };
         ComputedFields: never;
         Insert: {
+          customer_id?: string | null;
           id: string;
           outcome?: string | null;
+          price_id?: string | null;
           received_at?: string;
+          subscription_id?: string | null;
           type: string;
+          workspace_id?: string | null;
         };
         Update: {
+          customer_id?: string | null;
           id?: string;
           outcome?: string | null;
+          price_id?: string | null;
           received_at?: string;
+          subscription_id?: string | null;
           type?: string;
+          workspace_id?: string | null;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "stripe_events_workspace_id_fkey";
+            columns: ["workspace_id"];
+            isOneToOne: false;
+            referencedRelation: "workspaces";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       subscriptions: {
         Row: {
@@ -1212,9 +1232,9 @@ export type Database = {
           sku_limit: number;
           status: string;
           stripe_customer_id: string | null;
-          stripe_event_at: string | null;
           stripe_price_id: string | null;
           stripe_subscription_id: string | null;
+          stripe_synced_at: string | null;
           trial_ends_at: string | null;
           updated_at: string;
           workspace_id: string;
@@ -1228,9 +1248,9 @@ export type Database = {
           sku_limit?: number;
           status?: string;
           stripe_customer_id?: string | null;
-          stripe_event_at?: string | null;
           stripe_price_id?: string | null;
           stripe_subscription_id?: string | null;
+          stripe_synced_at?: string | null;
           trial_ends_at?: string | null;
           updated_at?: string;
           workspace_id: string;
@@ -1243,9 +1263,9 @@ export type Database = {
           sku_limit?: number;
           status?: string;
           stripe_customer_id?: string | null;
-          stripe_event_at?: string | null;
           stripe_price_id?: string | null;
           stripe_subscription_id?: string | null;
+          stripe_synced_at?: string | null;
           trial_ends_at?: string | null;
           updated_at?: string;
           workspace_id?: string;
@@ -1605,9 +1625,9 @@ export type Database = {
           p_cancel_at_period_end: boolean;
           p_current_period_end: string;
           p_customer: string;
-          p_event_created: string;
           p_event_id: string;
           p_event_type: string;
+          p_fetched_at: string;
           p_lookup_key: string;
           p_price: string;
           p_status: string;
@@ -1710,7 +1730,7 @@ export type Database = {
       };
       is_valid_profile_name: { Args: { p_name: string }; Returns: boolean };
       link_stripe_customer: {
-        Args: { p_customer: string; p_workspace: string };
+        Args: { p_actor: string; p_customer: string; p_workspace: string };
         Returns: string;
       };
       match_rulings: {

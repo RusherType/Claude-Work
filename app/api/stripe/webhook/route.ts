@@ -80,8 +80,11 @@ export async function POST(req: Request) {
   }
 
   let subscription: Stripe.Subscription;
+  let fetchedAt: Date;
   try {
     subscription = await stripe.subscriptions.retrieve(read.subscriptionId);
+    // When Stripe answered: two events handled at once apply in the order their states were read.
+    fetchedAt = new Date();
   } catch (e) {
     if (
       e instanceof Stripe.errors.StripeInvalidRequestError &&
@@ -94,7 +97,7 @@ export async function POST(req: Request) {
     return new Response("Could not fetch the subscription", { status: 500 });
   }
 
-  const current = subscriptionUpdate(read.event, subscription);
+  const current = subscriptionUpdate(read.event, subscription, fetchedAt);
   if (current.kind === "invalid") {
     note(`invalid ${current.reason}`, read.event, {
       subscription: read.subscriptionId,

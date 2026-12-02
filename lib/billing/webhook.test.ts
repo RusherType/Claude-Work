@@ -7,6 +7,8 @@ const ref = {
   type: "customer.subscription.updated",
   created: 1_764_583_200,
 };
+// When the route got the subscription from Stripe: the order states are applied in.
+const at = new Date("2026-12-02T10:00:00.123Z");
 
 describe("readStripeEvent", () => {
   it("names the subscription to fetch from a subscription event", () => {
@@ -35,12 +37,12 @@ describe("readStripeEvent", () => {
 
 describe("subscriptionUpdate", () => {
   it("reads the fetched subscription into the database function's arguments", () => {
-    expect(subscriptionUpdate(ref, subscription())).toEqual({
+    expect(subscriptionUpdate(ref, subscription(), at)).toEqual({
       kind: "update",
       update: {
         p_event_id: "evt_1Abc",
         p_event_type: "customer.subscription.updated",
-        p_event_created: "2025-12-01T10:00:00.000Z",
+        p_fetched_at: "2026-12-02T10:00:00.123Z",
         p_workspace: WS,
         p_customer: "cus_1Abc",
         p_subscription: "sub_1Abc",
@@ -65,6 +67,7 @@ describe("subscriptionUpdate", () => {
           cancel_at: 1_766_000_000,
           metadata: { workspace_id: "not-a-uuid" },
         }),
+        at,
       ),
     ).toMatchObject({
       kind: "update",
@@ -96,7 +99,7 @@ describe("subscriptionUpdate", () => {
         "price",
       ],
     ] as [unknown, string][])
-      expect(subscriptionUpdate(ref, object)).toEqual({
+      expect(subscriptionUpdate(ref, object, at)).toEqual({
         kind: "invalid",
         reason,
       });
