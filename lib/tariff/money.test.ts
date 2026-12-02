@@ -4,6 +4,7 @@ import {
   dec,
   Decimal,
   formatAmount,
+  formatCentsUsd,
   formatMoney,
   formatUsd,
   invoiceTotals,
@@ -140,5 +141,20 @@ describe("formatMoney", () => {
   it("formats the largest invoice amounts exactly, without a currency", () => {
     expect(formatAmount("9999999999990000")).toBe("9,999,999,999,990,000.00");
     expect(formatAmount("999.5")).toBe("999.50");
+  });
+});
+
+describe("formatCentsUsd", () => {
+  it("shows whole dollars without cents, and cents when there are some", () => {
+    expect(formatCentsUsd(4900)).toBe("$49");
+    expect(formatCentsUsd(49900)).toBe("$499");
+    expect(formatCentsUsd(4950)).toBe("$49.50");
+    expect(formatCentsUsd(123456789)).toBe("$1,234,567.89");
+    expect(formatCentsUsd(0)).toBe("$0");
+  });
+
+  it("refuses what isn't a count of cents", () => {
+    for (const bad of [-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 2])
+      expect(() => formatCentsUsd(bad)).toThrow(RangeError);
   });
 });

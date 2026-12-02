@@ -118,7 +118,15 @@ session" prompt from `docs/10-master-prompt.md`.
 - [ ] **Stripe, test mode** (stripe.com):
   - Cloud env and Vercel: `STRIPE_SECRET_KEY` (`sk_test_…`),
     `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`.
-  - Claude creates the test products and prices for $49 / $199 / $499 and the 14-day trial.
+  - Then run `pnpm stripe:setup` once (or ask Claude to, in a session that can reach
+    `api.stripe.com`): it creates the $49 / $199 / $499 monthly prices in test mode. It refuses a
+    live key. The 14-day trial needs no card and lives in ClearDuty, not Stripe.
+  - Developers → Webhooks → add endpoint `https://<your site>/api/stripe/webhook` with the
+    events `customer.subscription.created`, `.updated`, `.deleted`, `.paused` and `.resumed`;
+    its signing secret is `STRIPE_WEBHOOK_SECRET`.
+  - Settings → Billing → Customer portal: activate it in test mode (allow plan changes between
+    the three prices, card updates, invoices and cancellation).
+  - `SUPABASE_SECRET_KEY` must be set where the app runs: the webhook writes billing with it.
 - [ ] **Upstash Redis** (upstash.com, free): rate limits.
   - Cloud env and Vercel: `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`.
 - [ ] **Cloudflare Turnstile** (free): CAPTCHA on sign-in and the demo.

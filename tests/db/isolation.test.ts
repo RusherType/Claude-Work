@@ -109,7 +109,8 @@ const INSERT: Record<string, Insert> = {
     [ids.brokerOrder, w, ids.product],
   ],
   subscriptions: (w) => [
-    `insert into subscriptions (workspace_id) values ($1)`,
+    // Every workspace gets its trial row when it is created (0009); this keeps the seed valid either way.
+    `insert into subscriptions (workspace_id) values ($1) on conflict (workspace_id) do nothing`,
     [w],
   ],
   api_keys: (w, ids) => [

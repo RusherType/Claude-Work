@@ -364,6 +364,40 @@ export type Database = {
           },
         ];
       };
+      billing_plans: {
+        Row: {
+          lookup_key: string | null;
+          name: string;
+          plan: string;
+          price_usd_cents: number;
+          seats: number;
+          sku_limit: number;
+          sort: number;
+          trial_days: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          lookup_key?: string | null;
+          name: string;
+          plan: string;
+          price_usd_cents: number;
+          seats: number;
+          sku_limit: number;
+          sort: number;
+          trial_days?: number | null;
+        };
+        Update: {
+          lookup_key?: string | null;
+          name?: string;
+          plan?: string;
+          price_usd_cents?: number;
+          seats?: number;
+          sku_limit?: number;
+          sort?: number;
+          trial_days?: number | null;
+        };
+        Relationships: [];
+      };
       broker_orders: {
         Row: {
           broker_name: string | null;
@@ -1147,39 +1181,77 @@ export type Database = {
         };
         Relationships: [];
       };
+      stripe_events: {
+        Row: {
+          id: string;
+          received_at: string;
+          type: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          id: string;
+          received_at?: string;
+          type: string;
+        };
+        Update: {
+          id?: string;
+          received_at?: string;
+          type?: string;
+        };
+        Relationships: [];
+      };
       subscriptions: {
         Row: {
+          cancel_at_period_end: boolean;
           current_period_end: string | null;
-          plan: string | null;
-          sku_limit: number | null;
-          status: string | null;
+          plan: string;
+          sku_limit: number;
+          status: string;
           stripe_customer_id: string | null;
+          stripe_event_at: string | null;
+          stripe_price_id: string | null;
           stripe_subscription_id: string | null;
           trial_ends_at: string | null;
+          updated_at: string;
           workspace_id: string;
         };
         ComputedFields: never;
         Insert: {
+          cancel_at_period_end?: boolean;
           current_period_end?: string | null;
-          plan?: string | null;
-          sku_limit?: number | null;
-          status?: string | null;
+          plan?: string;
+          sku_limit?: number;
+          status?: string;
           stripe_customer_id?: string | null;
+          stripe_event_at?: string | null;
+          stripe_price_id?: string | null;
           stripe_subscription_id?: string | null;
           trial_ends_at?: string | null;
+          updated_at?: string;
           workspace_id: string;
         };
         Update: {
+          cancel_at_period_end?: boolean;
           current_period_end?: string | null;
-          plan?: string | null;
-          sku_limit?: number | null;
-          status?: string | null;
+          plan?: string;
+          sku_limit?: number;
+          status?: string;
           stripe_customer_id?: string | null;
+          stripe_event_at?: string | null;
+          stripe_price_id?: string | null;
           stripe_subscription_id?: string | null;
           trial_ends_at?: string | null;
+          updated_at?: string;
           workspace_id?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "subscriptions_plan";
+            columns: ["plan"];
+            isOneToOne: false;
+            referencedRelation: "billing_plans";
+            referencedColumns: ["plan"];
+          },
           {
             foreignKeyName: "subscriptions_workspace_id_fkey";
             columns: ["workspace_id"];
@@ -1520,6 +1592,23 @@ export type Database = {
       answer_agent_question: {
         Args: { p_answer: string; p_question: string };
         Returns: undefined;
+      };
+      apply_stripe_subscription: {
+        Args: {
+          p_cancel_at_period_end: boolean;
+          p_current_period_end: string;
+          p_customer: string;
+          p_event_created: string;
+          p_event_id: string;
+          p_event_type: string;
+          p_lookup_key: string;
+          p_price: string;
+          p_status: string;
+          p_subscription: string;
+          p_trial_end: string;
+          p_workspace: string;
+        };
+        Returns: string;
       };
       can_decide: { Args: { p_workspace: string }; Returns: boolean };
       catalog_facets: {

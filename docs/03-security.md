@@ -50,7 +50,7 @@ Every row of customer data belongs to one workspace, and Postgres Row Level Secu
 - Rate limits (Upstash Redis): 60 req/min per user; classification capped per plan.
 - Strict CSP, HSTS, `frame-ancestors` limited to Shopify admin for the embedded app.
 - CSV uploads: 10 MB and 5,000 rows, parsed in the browser; the server re-validates every row with Zod and writes through `import_products` (RLS applies); formula injection escaped on export.
-- Stripe webhooks signature-verified; billing state changes only from webhooks.
+- Stripe webhooks (`/api/stripe/webhook`): the raw body is signature-verified with `STRIPE_WEBHOOK_SECRET` (and must be under 5 minutes old) before it is read, then checked with Zod. Billing state changes only through `apply_stripe_subscription`, which only the service role can call: idempotent per event id, ignores out-of-order events and never moves a workspace to another Stripe customer. The service-role client (`lib/supabase/admin.ts`, `SUPABASE_SECRET_KEY`) is server-only and used only after such a verification. Checkout and the Customer Portal are for owners and admins; the Stripe client is server-only and pinned to one API version.
 - Dependabot and `pnpm audit` in CI; patch Next.js security releases within 48 hours.
 
 ## Audit, privacy and retention

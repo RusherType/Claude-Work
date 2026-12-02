@@ -91,13 +91,23 @@ export function invoiceTotals(
   };
 }
 
-/** "1234.5", "EUR" -> "1,234.50 EUR": any currency, for documents (no symbol guessing). */
 /** An amount to two places with thousands separators, without a currency: "1,234.50". */
 export function formatAmount(amount: string): string {
   const [int, frac] = usd(dec(amount, "amount")).split(".");
   return `${int.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${frac}`;
 }
 
+/** Whole US cents as a price: "$49" for 4900, "$49.50" for 4950. */
+export function formatCentsUsd(cents: number): string {
+  if (!Number.isSafeInteger(cents) || cents < 0)
+    throw new RangeError("cents must be a whole, non-negative number");
+  const [int, frac] = formatAmount(
+    new Decimal(cents).div(100).toFixed(2),
+  ).split(".");
+  return frac === "00" ? `$${int}` : `$${int}.${frac}`;
+}
+
+/** "1234.5", "EUR" -> "1,234.50 EUR": any currency, for documents (no symbol guessing). */
 export function formatMoney(amount: string, currency: string): string {
   return `${formatAmount(amount)} ${currency}`;
 }

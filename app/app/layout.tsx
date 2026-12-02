@@ -71,6 +71,9 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
               <Link href="/app/settings/team" className="text-sm">
                 Team
               </Link>
+              <Link href="/app/settings/billing" className="text-sm">
+                Billing
+              </Link>
             </>
           )}
           {admin && (

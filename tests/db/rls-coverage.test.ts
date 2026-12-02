@@ -28,6 +28,7 @@ const SHARED = new Set([
   "fee_schedules",
   "special_programs",
   "reference_audit",
+  "billing_plans",
 ]);
 // Reference data platform admins edit in Admin (CD-014), only with a second factor.
 const ADMIN_EDITABLE = new Set([
@@ -37,7 +38,7 @@ const ADMIN_EDITABLE = new Set([
 ]);
 const PER_USER = new Set(["profiles"]);
 // Tables only SECURITY DEFINER functions touch: RLS on and no policies at all.
-const PRIVATE = new Set(["admin_mfa_attempts"]);
+const PRIVATE = new Set(["admin_mfa_attempts", "stripe_events"]);
 const tenantTables = [...schema.tables.keys()].filter(
   (t) =>
     !SHARED.has(t) && !PER_USER.has(t) && !PRIVATE.has(t) && t !== "workspaces",

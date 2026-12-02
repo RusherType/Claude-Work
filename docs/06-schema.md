@@ -19,6 +19,8 @@ Tenant data is scoped by `workspace_id` and protected by RLS; shared reference d
 | `documents` | Tenant | Commercial invoices and classification sheets, as snapshots of confirmed data | `create_commercial_invoice` / `create_classification_sheet` / `delete_document` only (CD-070/071) |
 | `broker_orders` | Tenant | Paid verification requests | Server after payment (CD-080) |
 | `subscriptions` | Tenant | Stripe billing state | Service role only (webhooks) |
+| `billing_plans` | Shared | Plans: Stripe price lookup key, SKU limit, seats, displayed price, trial length | Migrations only (read by anyone) |
+| `stripe_events` | Private | Stripe event ids already applied | `apply_stripe_subscription` only |
 | `api_keys` | Tenant | Hashed API keys | Server (CD-114) |
 | `invitations` | Tenant | Pending invites: email, role, SHA-256 of the token, expiry (7 days) | `create_invitation` / `accept_invitation` / `revoke_invitation` only |
 | `audit_log` | Tenant | Append-only decision record | Database functions and triggers only |
@@ -278,6 +280,22 @@ Tenant data is scoped by `workspace_id` and protected by RLS; shared reference d
     cleaned the same way.
   - On the way back each snapshot is checked with Zod (`lib/documents/stored.ts`); one that does
     not match is not shown or printed, but an owner or admin can still delete it.
+
+- **Billing (CD-090, `0009_billing.sql`):**
+  - `billing_plans` holds each plan's Stripe price lookup key, SKU limit, seats, displayed price
+    (US cents) and, for the trial, its length: limits are data. Starter's seats are not in the
+    PRD; it has one.
+  - Every workspace has one `subscriptions` row, created with the workspace by a trigger
+    (`start_trial`): plan `trial`, status `trialing`, the trial's SKU limit, ending 14 days on.
+    `plan`, `sku_limit` and `status` are `not null`; `status` is one of Stripe's statuses and
+    `plan` references `billing_plans`.
+  - Only `apply_stripe_subscription` (service role only) changes it, from verified Stripe
+    subscription events: it records the event id in `stripe_events` first (a redelivery returns
+    `duplicate`), finds the workspace from the subscription's metadata or else its Stripe
+    customer, never moves a workspace to another customer (`customer_mismatch`), ignores events
+    older than the last one applied (`stale`), takes the plan and SKU limit from the price's
+    lookup key (`unknown_price` otherwise) and writes a `billing.subscription` audit row.
+  - Enforcing the SKU limit and the trial-end paywall is CD-091.
 
 ## Tests
 

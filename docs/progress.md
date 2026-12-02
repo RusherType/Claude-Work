@@ -745,3 +745,48 @@ close the `<product_data>` tag. 15 unit tests with the client mocked; breaking t
 retry without photos or the over-100% rule each fails a test. `pnpm test:live` is the
 acceptance run against the real API; it is opt-in (it costs money) and waits for the owner's key.
 SDK: `@anthropic-ai/sdk` 1.10.0, pinned (the newest release at least two weeks old).
+
+**Network.** This session's environment allows only package registries, so `hts.usitc.gov` is
+refused (403 from the proxy). A personal environment `claude-work` now exists for this repository
+with `hts.usitc.gov` allowed and a setup script (`pnpm install`, pgvector). A running session
+can't move onto it: start the next session on `claude-work` to build CD-010 against the real
+export. Phase 4's open tickets all wait on it (CD-015 also needs the Federal Register and CBP,
+and won't be written from memory), so CD-090 comes next here.
+
+**CD-090 (Stripe subscriptions), plan** (billing, webhooks and a migration: recorded per the
+standing instruction; say if you want changes):
+- **Data (`0009_billing.sql`):** `billing_plans` (shared, read-only to clients: plan, Stripe
+  price lookup key, SKU limit, seats, display price) so limits are data, not code. Every
+  workspace gets a subscription row when it is created (trial: 14 days, 100 SKUs; existing
+  workspaces backfilled). Subscription status is checked against Stripe's values. Webhook state
+  is written by `apply_stripe_subscription`, executable by the service role only, which applies an
+  event only if it is newer than the last one applied (Stripe can deliver out of order).
+  `stripe_events` records each event id, so a redelivered event changes nothing.
+- **Stripe:** `stripe` SDK pinned, API version pinned, a server-only client that is null without
+  `STRIPE_SECRET_KEY`. Checkout (subscription mode, price by lookup key, the workspace id in
+  metadata) and the Customer Portal, both owner/admin only, both Zod-checked. Paying during the
+  trial keeps the remaining trial days.
+- **Webhook (`/api/stripe/webhook`):** the raw body is verified with `STRIPE_WEBHOOK_SECRET`
+  before anything is read; unknown events are acknowledged and ignored; handled events are
+  checkout completion and subscription created, updated and deleted. A server-only service-role
+  client (`SUPABASE_SECRET_KEY`) is used here and nowhere in client code.
+- **Screen:** Settings → Billing: plan, status, trial days left, SKUs in use against the limit,
+  the three plans, and Checkout / Manage billing for owners and admins; empty, loading and error
+  states.
+- **Setup script:** `pnpm stripe:setup` creates the three test-mode prices with lookup keys,
+  idempotently, once a key and network access to `api.stripe.com` exist.
+- **Tests:** webhook signatures (valid, tampered, stale), idempotency and out-of-order events,
+  plan mapping, actions with Stripe mocked, database tests for the trigger, permissions and event
+  ordering, Playwright for the billing page by role. Reviewer and security audit.
+- **Not in this ticket:** enforcing the SKU limit and the trial-end paywall (CD-091).
+
+**CD-090 (Stripe subscriptions), built.** As planned above: `0009_billing.sql`, the webhook route,
+Checkout and portal actions, Settings → Billing (and a Billing link in the header), and
+`pnpm stripe:setup`. Stripe SDK `stripe` 23.1.0 pinned (the newest release at least two weeks old),
+API version `2026-10-28.endive`. Tests: 9 database tests (trial trigger, plan data read-only,
+service-role-only function, idempotency, out-of-order events, customer lookup and mismatch,
+unknown price and status, cancellation); webhook signatures with a real Stripe client offline
+(missing, wrong, tampered, other secret, 10 minutes old), the event reader, the actions with Stripe
+mocked, the plan rules and the setup script (its prices are checked against the migration); a
+Playwright test of the billing page. Not runnable here: real Checkout, the portal and webhook
+delivery need Stripe test keys and network access to `api.stripe.com` (owner checklist).
