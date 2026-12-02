@@ -17,9 +17,11 @@
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
     "db:types": "supabase gen types typescript --local --schema public > lib/supabase/types.ts && prettier --write lib/supabase/types.ts",
-    "test:db": "vitest run tests/db"
+    "test:db": "vitest run tests/db",
+    "test:live": "RUN_LIVE_AI=1 node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run --project live"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.10.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.2",
     "decimal.js": "^10.6.0",

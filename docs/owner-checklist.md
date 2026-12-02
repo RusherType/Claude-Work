@@ -72,7 +72,10 @@ session" prompt from `docs/10-master-prompt.md`.
 ## 2. Phase 2: the AI agent
 
 - [ ] **Anthropic** (console.anthropic.com): create an API key for the app, and add credits
-      (about $50 covers development and evals). Cloud env: `ANTHROPIC_API_KEY`.
+      (about $50 covers development and evals). Cloud env: `ANTHROPIC_API_KEY` (or `.env.local`
+      on your machine).
+  - Then run `pnpm test:live` once: it sends the 30 sample products to Claude Haiku 5.5 (a few
+    cents) and checks every one comes back with valid facts and questions (CD-030 acceptance).
 - [ ] **Inngest** (inngest.com, free).
   - Cloud env and Vercel: `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY`.
   - Local development needs no account.

@@ -715,3 +715,33 @@ two-connection races) and found one new Medium, now fixed:
 - **Still open:** download rate limits (CD-104) and a storage quota per plan (CD-091).
 
 **CD-070 and CD-071 ticked.**
+
+**CD-030 (fact extraction), plan** (an agent ticket: recorded here per the standing instruction
+to keep building; say if you want changes):
+- **Model:** `claude-haiku-5-5`, the current Haiku. The architecture doc named Haiku 4.5; 5.5 is
+  newer and a tenth of the input price, which matters for the $0.05-per-SKU target. One constant
+  in `lib/ai/models.ts`; the doc is updated.
+- **Call:** one Messages request per product, no tools. Structured output (a JSON schema from
+  Zod) at low effort; the system prompt is fixed, versioned and cached. Product text and up to 3
+  https images go in the user turn: text as JSON inside `<product_data>` with `<` escaped, so the
+  text can't close the tag; the system prompt says to treat it as data and ignore instructions in
+  it. Images are passed to the API as URLs (never fetched by us); if the API can't load one, the
+  call is retried once without images.
+- **Checks:** the reply is never trusted. It is normalised (lengths, percentages, control
+  characters) and validated with the same `factsSchema` the product page uses; refusals,
+  truncation and invalid output come back as failures, with API errors marked retryable or not.
+- **Not yet:** saving facts to products and logging runs belong to the classification loop
+  (CD-032), so the content hash and Outdated rules are applied in one place.
+- **Tests:** unit tests with a mocked client (request shape, caching, escaping, normalisation,
+  every failure); 30 sample products in `tests/fixtures/sample-products.json`, including one that
+  tries prompt injection; a live check (`pnpm test:live`, opt-in, needs `ANTHROPIC_API_KEY`) that
+  all 30 come back schema-valid with a `missing` list. Reviewer and security audit.
+
+**CD-030 (fact extraction), built.** `lib/ai/` holds the model choice (`models.ts`), the client
+(null without `ANTHROPIC_API_KEY`), the versioned prompt (`prompts/extract-facts.ts`) and the
+call (`extract-facts.ts`), as planned above. 30 sample products are in
+`tests/fixtures/sample-products.json`, one of them a prompt-injection attempt that also tries to
+close the `<product_data>` tag. 15 unit tests with the client mocked; breaking the tag escape, the
+retry without photos or the over-100% rule each fails a test. `pnpm test:live` is the
+acceptance run against the real API; it is opt-in (it costs money) and waits for the owner's key.
+SDK: `@anthropic-ai/sdk` 1.10.0, pinned (the newest release at least two weeks old).

@@ -39,7 +39,7 @@ Every row of customer data belongs to one workspace, and Postgres Row Level Secu
 
 ## AI-specific safety
 
-- Product text is untrusted: wrapped in `<product_data>` tags; system prompt says to ignore instructions inside it.
+- Product text is untrusted: sent as JSON inside `<product_data>` tags with `<` escaped (`\u003c`), so it can't close the tag or open another; the system prompt says to treat it as data and ignore instructions inside it. Product photos (https only, at most 3) are passed to the Claude API as URLs and never fetched by our servers. The model's reply is checked with Zod before use; it is never trusted as is.
 - Agent tools are read-only; only verified JSON is saved, by app code.
 - No customer data used for training; say so in the privacy policy.
 - Every run logged for audit and "reasonable care".

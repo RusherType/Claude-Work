@@ -28,6 +28,7 @@ export default defineConfig({
             ".next/**",
             "tests/e2e/**",
             "tests/db/**",
+            "tests/live/**",
           ],
         },
       },
@@ -39,6 +40,15 @@ export default defineConfig({
           environment: "node",
           include: ["tests/db/**/*.test.ts"],
           fileParallelism: false,
+        },
+      },
+      {
+        ...shared,
+        test: {
+          // Calls the real Claude API (costs money): `pnpm test:live`, with a key in the env.
+          name: "live",
+          environment: "node",
+          include: ["tests/live/**/*.test.ts"],
         },
       },
     ],
