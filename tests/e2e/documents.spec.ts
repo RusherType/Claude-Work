@@ -185,7 +185,8 @@ test.describe("documents", () => {
     await expect(page.getByRole("link", { name: "Download CSV" })).toHaveCount(
       0,
     );
-    const invoiceUrl = page.url();
+    // The path only: the page URL ends in ?created=1.
+    const invoiceUrl = new URL(page.url()).pathname;
     const invoicePdf = await page.request.get(
       (await page
         .getByRole("link", { name: "Download PDF" })
