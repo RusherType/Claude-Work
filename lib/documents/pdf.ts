@@ -1,7 +1,9 @@
 /**
  * CD-070/071: document PDFs, generated from the stored snapshot on every download (so a download
  * always matches the record). Every stored field is printed whole: cells wrap, and amounts are set
- * smaller rather than cut. Money totals come from lib/tariff/money.
+ * smaller rather than cut. Characters the standard PDF fonts can't draw (Chinese, for one) print
+ * as "?" until a Unicode font is embedded; the page and the CSV show them. Money totals come from
+ * lib/tariff/money.
  */
 import { formatHtsCode } from "@/lib/catalog/listing";
 import { LANDSCAPE, Writer, type Cell } from "@/lib/pdf/writer";
@@ -69,23 +71,29 @@ export async function classificationSheetPdf(
   headings();
   w.repeatOnNewPage(headings);
   for (const l of sheet.lines) {
-    w.cells(
-      sheetColumns([
-        l.sku ?? "",
-        l.title,
-        formatHtsCode(l.code),
-        l.origin ?? "",
-        l.value && l.currency ? formatMoney(l.value, l.currency) : "",
-        STATUS_WORDS[l.status],
-        l.confirmed_by ?? "",
-        l.confirmed_on ?? "",
-      ] as Row<8>),
-    );
-    if (l.description)
-      w.cells([{ text: l.description, x: 82, width: 614 }], {
-        size: 7,
-        grey: true,
-      });
+    // A product and its description start on the same page.
+    w.rows([
+      {
+        cells: sheetColumns([
+          l.sku ?? "",
+          l.title,
+          formatHtsCode(l.code),
+          l.origin ?? "",
+          l.value && l.currency ? formatMoney(l.value, l.currency) : "",
+          STATUS_WORDS[l.status],
+          l.confirmed_by ?? "",
+          l.confirmed_on ?? "",
+        ] as Row<8>),
+      },
+      ...(l.description
+        ? [
+            {
+              cells: [{ text: l.description, x: 82, width: 614 }],
+              opts: { size: 7, grey: true },
+            },
+          ]
+        : []),
+    ]);
   }
   w.repeatOnNewPage(null);
   w.down(10);
@@ -159,22 +167,27 @@ export async function commercialInvoicePdf(
   headings();
   w.repeatOnNewPage(headings);
   invoice.lines.forEach((l, i) => {
-    w.cells(
-      invoiceColumns([
-        String(i + 1),
-        l.sku ? `${l.title} (SKU ${l.sku})` : l.title,
-        formatHtsCode(l.code),
-        l.origin,
-        l.quantity.toLocaleString("en-US"),
-        formatAmount(l.unit_value),
-        formatAmount(totals.lines[i]),
-      ] as Row<7>),
-    );
-    if (l.description)
-      w.cells([{ text: l.description, x: 20, width: 496 }], {
-        size: 7,
-        grey: true,
-      });
+    w.rows([
+      {
+        cells: invoiceColumns([
+          String(i + 1),
+          l.sku ? `${l.title} (SKU ${l.sku})` : l.title,
+          formatHtsCode(l.code),
+          l.origin,
+          l.quantity.toLocaleString("en-US"),
+          formatAmount(l.unit_value),
+          formatAmount(totals.lines[i]),
+        ] as Row<7>),
+      },
+      ...(l.description
+        ? [
+            {
+              cells: [{ text: l.description, x: 20, width: 496 }],
+              opts: { size: 7, grey: true },
+            },
+          ]
+        : []),
+    ]);
   });
   w.repeatOnNewPage(null);
   w.down(6);

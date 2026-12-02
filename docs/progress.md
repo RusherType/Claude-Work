@@ -697,3 +697,21 @@ listed for later:
   invoice numbers through direct calls (case, Unicode) are accepted as different.
 - **Migration note:** 0008 was amended during this ticket; it has not been released, so apply
   it fresh.
+
+**CD-070/071 round 2.** The reviewer approved (all 11 findings fixed, re-checked with their own
+reproductions). The security audit passed (H1, M1, M2 verified against the database, including
+two-connection races) and found one new Medium, now fixed:
+- **N1:** confirmer names were looked up for every line × every confirmer when Postgres chose a
+  nested loop (2,000 lines and 500 confirmers took 16 s). The lookup is now a materialized CTE; a
+  database test counts the calls with `track_functions` (60 confirmers, 2,000 lines: 60 calls;
+  without `materialized`, 60,957).
+- **Names:** also refuse invisible direction marks (U+200E/U+200F, U+061C) and line separators
+  (U+2028/U+2029); joiners stay, as Persian and Indic scripts need them.
+- **Reviewer follow-ups:** a product and its description start on the same PDF page (writer
+  `rows`, tested by breaking it on purpose); invoice lines from a broker-verified code say so in
+  the form; the PDF module notes that characters outside the standard fonts print as "?".
+- **CI** was green at 81352b4 on all three jobs, including the documents Playwright flow on
+  desktop and mobile.
+- **Still open:** download rate limits (CD-104) and a storage quota per plan (CD-091).
+
+**CD-070 and CD-071 ticked.**

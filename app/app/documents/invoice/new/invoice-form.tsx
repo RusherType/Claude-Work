@@ -18,6 +18,7 @@ type Line = {
   title: string;
   sku: string | null;
   code: string;
+  brokerVerified: boolean;
   origin: string;
   storedCurrency: string | null;
   storedValue: string | null;
@@ -99,6 +100,7 @@ export function InvoiceForm({
         title: h.title,
         sku: h.sku,
         code: h.code!,
+        brokerVerified: h.status === "broker_verified",
         origin: h.origin!,
         storedCurrency: h.currency,
         storedValue: h.customsValue,
@@ -261,8 +263,9 @@ export function InvoiceForm({
                     {l.title}
                   </span>
                   <span className="text-muted text-xs">
-                    <span className="font-mono">{formatHtsCode(l.code)}</span> ·
-                    Confirmed · origin {l.origin}
+                    <span className="font-mono">{formatHtsCode(l.code)}</span> ·{" "}
+                    {l.brokerVerified ? "Broker verified" : "Confirmed"} ·
+                    origin {l.origin}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-end gap-3">

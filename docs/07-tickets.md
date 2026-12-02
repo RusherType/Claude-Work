@@ -38,8 +38,8 @@
 | [ ] | CD-060 | Monitor | Revision diff | Nightly job detects new USITC revision, imports, lists changed lines | P0 | 1.5 | CD-010 |
 | [ ] | CD-061 | Monitor | Impact recompute | New revision/measure → affected SKUs, costs recomputed, alert rows | P0 | 2 | CD-050, CD-060 |
 | [ ] | CD-062 | Monitor | Alerts and digest | Alerts page with before/after; daily Resend digest; settings respected | P0 | 1.5 | CD-061 |
-| [ ] | CD-070 | Documents | Commercial invoice | PDF with shipper, consignee, lines, HTS, origin, value, incoterm; confirmed SKUs only | P0 | 1.5 | CD-041 |
-| [ ] | CD-071 | Documents | Classification sheet | PDF and CSV: SKU, code, description, origin, value, status, confirmed by/date | P0 | 1 | CD-041 |
+| [x] | CD-070 | Documents | Commercial invoice | PDF with shipper, consignee, lines, HTS, origin, value, incoterm; confirmed SKUs only | P0 | 1.5 | CD-041 |
+| [x] | CD-071 | Documents | Classification sheet | PDF and CSV: SKU, code, description, origin, value, status, confirmed by/date | P0 | 1 | CD-041 |
 | [ ] | CD-080 | Broker | Broker handoff | Order verified code, Stripe payment, partner secure link, result → `broker_verified` | P0 | 2 | CD-090 |
 | [ ] | CD-090 | Billing | Stripe subscriptions | Plans, 14-day trial, Checkout, Portal, webhooks update `subscriptions` | P0 | 2 | CD-004 |
 | [ ] | CD-091 | Billing | Limits and paywall | SKU limit enforced; over-limit stays Queued; trial-end paywall | P0 | 1 | CD-090 |

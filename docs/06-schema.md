@@ -269,9 +269,11 @@ Tenant data is scoped by `workspace_id` and protected by RLS; shared reference d
     `document_limit`, `too_many_documents`.
   - The confirmer's name is their profile name, else their email, while they are a member of
     the workspace, and "A former member" once they have left (as the product page shows them).
-    Each person is looked up once per sheet.
-  - **Profile names** (`profiles.full_name`) are 1–200 characters, not blank, with no control or
-    bidirectional-override characters (`is_valid_profile_name`, a check constraint). Sign-up
+    Each person is looked up once per sheet (a materialized CTE: as a joined subquery the lookup
+    was rescanned once per line).
+  - **Profile names** (`profiles.full_name`) are 1–200 characters, not blank, with no control
+    characters, line separators or invisible direction marks and overrides; joiners are allowed
+    (`is_valid_profile_name`, a check constraint). Sign-up
     cleans the name the identity provider sends (`clean_profile_name`); existing names were
     cleaned the same way.
   - On the way back each snapshot is checked with Zod (`lib/documents/stored.ts`); one that does

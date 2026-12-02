@@ -49,6 +49,8 @@ type LineOptions = {
   width?: number;
 };
 
+type RowOptions = { size?: number; bold?: boolean; grey?: boolean };
+
 export type Cell = {
   text: string;
   /** Left edge, from the left margin. */
@@ -228,17 +230,10 @@ export class Writer {
     return Math.max(MIN_AMOUNT_SIZE, Math.floor((size * width * 10) / w) / 10);
   }
 
-  /**
-   * One table row: each cell wrapped to its column (amounts set smaller instead), the row as tall
-   * as its tallest cell, on a new page when it does not fit. Then move down.
-   */
-  cells(
-    cells: Cell[],
-    opts: { size?: number; bold?: boolean; grey?: boolean } = {},
-  ) {
+  /** A row laid out: each cell's lines and size, and the row's height. */
+  private layout(cells: Cell[], opts: RowOptions) {
     const size = opts.size ?? 9;
     const leading = size + 3;
-    const font = opts.bold ? this.bold : this.font;
     const laid = cells.map((c) => {
       if (c.shrink) {
         const t = pdfText(c.text.slice(0, MAX_AMOUNT_CHARS));
@@ -262,33 +257,56 @@ export class Writer {
           l.c.width,
         );
       }
-    const height = Math.max(1, ...laid.map((l) => l.lines.length)) * leading;
-    this.room(height + 1);
-    const color = opts.grey ? GREY : INK;
-    for (const { c, lines, size: s } of laid) {
-      if (c.align === "right") {
-        lines.forEach((t, i) =>
-          this.page.drawText(t, {
-            x: MARGIN + c.x + c.width - font.widthOfTextAtSize(t, s),
-            y: this.y - size - i * leading,
+    const height =
+      Math.max(1, ...laid.map((l) => l.lines.length)) * leading + 1;
+    return { laid, opts, size, leading, height };
+  }
+
+  /**
+   * One table row: each cell wrapped to its column (amounts set smaller instead), the row as tall
+   * as its tallest cell, on a new page when it does not fit. Then move down.
+   */
+  cells(cells: Cell[], opts: RowOptions = {}) {
+    this.rows([{ cells, opts }]);
+  }
+
+  /**
+   * Rows that start on the same page (a product and its description), unless together they are
+   * taller than a page. Then move down.
+   */
+  rows(rows: { cells: Cell[]; opts?: RowOptions }[]) {
+    const laid = rows.map((r) => this.layout(r.cells, r.opts ?? {}));
+    const total = laid.reduce((h, l) => h + l.height, 0);
+    if (total <= this.pageHeight / 2) this.room(total);
+    for (const row of laid) {
+      this.room(row.height);
+      const font = row.opts.bold ? this.bold : this.font;
+      const color = row.opts.grey ? GREY : INK;
+      for (const { c, lines, size: s } of row.laid) {
+        if (c.align === "right") {
+          lines.forEach((t, i) =>
+            this.page.drawText(t, {
+              x: MARGIN + c.x + c.width - font.widthOfTextAtSize(t, s),
+              y: this.y - row.size - i * row.leading,
+              size: s,
+              font,
+              color,
+            }),
+          );
+        } else if (lines.some((t) => t !== "")) {
+          // One call for the whole cell: the lines hold no line breaks of their own (pdfText).
+          this.page.drawText(lines.join("\n"), {
+            x: MARGIN + c.x,
+            y: this.y - row.size,
+            lineHeight: row.leading,
             size: s,
             font,
             color,
-          }),
-        );
-      } else if (lines.some((t) => t !== "")) {
-        // One call for the whole cell: the lines hold no line breaks of their own (pdfText).
-        this.page.drawText(lines.join("\n"), {
-          x: MARGIN + c.x,
-          y: this.y - size,
-          lineHeight: leading,
-          size: s,
-          font,
-          color,
-        });
+          });
+        }
       }
+      this.down(row.height);
     }
-    this.down(height + 1);
   }
 
   text(

@@ -126,6 +126,15 @@ describe("classificationSheetPdf", () => {
     const amounts = drawn.filter((d) => d.text === "9,999,999,999.99 USD");
     expect(amounts).toHaveLength(2000);
     expect(amounts[0].x + 0).toBeGreaterThanOrEqual(MARGIN + 360 - 0.01);
+    // Each description is on the same page as its product's title (review follow-up).
+    drawn.forEach((d, i) => {
+      if (d.size !== 7 || d.x !== MARGIN + 82) return;
+      const title = drawn
+        .slice(0, i)
+        // The title's first line, not the "Product" heading repeated on a new page.
+        .findLast((t) => t.x === MARGIN + 82 && t.text.startsWith("word0 "));
+      expect(title?.page).toBe(d.page);
+    });
     // Column headings at the top of every page.
     expect(drawn.filter((d) => d.text === "Customs value")).toHaveLength(pages);
     expect(new Set(drawn.map((d) => d.page)).size).toBe(pages);

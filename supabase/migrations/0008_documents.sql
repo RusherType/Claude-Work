@@ -36,13 +36,14 @@ create unique index documents_invoice_number on documents (workspace_id, (meta -
 
 -- ============ 1b. Profile names ============
 -- A name is printed on documents ("confirmed by"), so it is bounded like every other text a
--- person types: 1-200 characters, no control or bidirectional-override characters, not blank.
+-- person types: 1-200 characters, not blank, with no control characters, line separators or
+-- invisible direction marks and overrides (joiners stay: Persian and Indic scripts need them).
 -- Before this, users could store a name of any length on their own profile (security audit H1).
 create or replace function is_valid_profile_name(p_name text) returns boolean
 language sql immutable set search_path = '' as $$
   select p_name is null or (
     char_length(p_name) between 1 and 200
-    and p_name !~ '[\x01-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]'
+    and p_name !~ '[\x01-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]'
     and public.is_not_blank(p_name)
   );
 $$;
@@ -52,7 +53,7 @@ create or replace function clean_profile_name(p_name text) returns text
 language sql immutable set search_path = '' as $$
   select case when public.is_valid_profile_name(n) then n end
   from (select btrim(left(regexp_replace(left(p_name, 1000),
-          '[\x01-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]', ' ', 'g'), 200)) as n) x;
+          '[\x01-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]', ' ', 'g'), 200)) as n) x;
 $$;
 
 update profiles set full_name = public.clean_profile_name(full_name)
@@ -126,6 +127,15 @@ begin
   end if;
   perform public.check_document_limits(p_workspace, uid);
 
+  -- Each person's name is looked up once: a materialized CTE is computed a single time, where a
+  -- joined subquery can be rescanned once per line (security audit N1).
+  with names as materialized (
+    select d.confirmed_by, public.confirmer_name(d.confirmed_by, p_workspace) as name
+    from (select distinct c2.confirmed_by from public.classifications c2
+          where c2.workspace_id = p_workspace and c2.is_current and c2.market = 'US'
+            and c2.status in ('confirmed', 'broker_verified')
+            and c2.confirmed_by is not null) d
+  )
   select count(*), coalesce(jsonb_agg(x.line order by x.sku nulls last, x.title, x.id), '[]')
   into v_count, v_lines
   from (
@@ -145,14 +155,7 @@ begin
     join public.classifications c
       on c.product_id = p.id and c.workspace_id = p.workspace_id
       and c.is_current and c.market = 'US' and c.status in ('confirmed', 'broker_verified')
-    -- Each person's name is looked up once, not once per line.
-    left join (
-      select d.confirmed_by, public.confirmer_name(d.confirmed_by, p_workspace) as name
-      from (select distinct c2.confirmed_by from public.classifications c2
-            where c2.workspace_id = p_workspace and c2.is_current and c2.market = 'US'
-              and c2.status in ('confirmed', 'broker_verified')
-              and c2.confirmed_by is not null) d
-    ) n on n.confirmed_by = c.confirmed_by
+    left join names n on n.confirmed_by = c.confirmed_by
     where p.workspace_id = p_workspace
     order by p.sku nulls last, p.title, p.id
     limit 2001

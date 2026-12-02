@@ -465,6 +465,52 @@ describeDb("documents (live database)", () => {
         });
       }));
 
+    it(
+      "looks each person's name up once per sheet, however many lines they confirmed",
+      () =>
+        scenario(async () => {
+          // 60 confirmers, members of the workspace, with 2,000 lines between them.
+          const people = Array.from({ length: 60 }, () => randomUUID());
+          await db.query(
+            `insert into auth.users (id, email, email_confirmed_at)
+           select id, 'c-' || id || '@test.local', now() from unnest($1::uuid[]) id`,
+            [people],
+          );
+          await db.query(
+            `insert into memberships (workspace_id, user_id, role)
+           select $1, id, 'member' from unnest($2::uuid[]) id`,
+            [ws, people],
+          );
+          await db.query(
+            `with p as (
+             insert into products (workspace_id, sku, title)
+             select $1, 'N-' || g, 'P' || g from generate_series(1, 2000) g
+             returning id),
+           numbered as (select id, row_number() over (order by id) as n from p)
+           insert into classifications (workspace_id, product_id, code, status, confirmed_by,
+             confirmed_at)
+           select $1, id, '6109100012', 'confirmed', ($2::uuid[])[1 + n % 60], now()
+           from numbered`,
+            [ws, people],
+          );
+          await db.query("set local track_functions = 'all'");
+          await as(user.member, async () => {
+            const { id, error } = await sheet();
+            expect(error).toBeUndefined();
+            const named = (await meta(id)).meta.lines.filter(
+              (l: { confirmed_by: string | null }) => l.confirmed_by,
+            );
+            expect(named).toHaveLength(2000);
+          });
+          const { rows } = await db.query(
+            `select coalesce(sum(calls), 0)::int as calls from pg_stat_xact_user_functions
+           where schemaname = 'public' and funcname = 'confirmer_name'`,
+          );
+          expect(rows[0].calls).toBe(60);
+        }),
+      60_000,
+    );
+
     it("has a bounded profile name, and sign-up cleans the one it is given", () =>
       scenario(async () => {
         for (const bad of [
@@ -472,6 +518,8 @@ describeDb("documents (live database)", () => {
           "Line\nbreak",
           "Tab\tname",
           "Bidi \u202Eeman",
+          "Mark \u200Fname",
+          "Line\u2028separator",
           "   ",
           "\u00a0\u3000",
         ])

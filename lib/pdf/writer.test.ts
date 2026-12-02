@@ -74,6 +74,33 @@ describe("Writer.cells", () => {
     ).toBeLessThanOrEqual(MARGIN + 60 + 1e-9);
   });
 
+  it("starts rows kept together on one page", async () => {
+    const { doc, w } = await Writer.create("t");
+    // Fill the page until one more row fits, but not two.
+    while (w.y - 2 * 13 >= MARGIN + 6)
+      w.cells([{ text: "Filler", x: 0, width: 100 }]);
+    expect(w.y - 13).toBeGreaterThanOrEqual(MARGIN);
+    const first = w.page;
+    const drawnOn = new Map<string, PDFPage>();
+    vi.spyOn(PDFPage.prototype, "drawText").mockImplementation(function (
+      this: PDFPage,
+      text,
+    ) {
+      drawnOn.set(text, this);
+    });
+    w.rows([
+      { cells: [{ text: "Product", x: 0, width: 100 }] },
+      {
+        cells: [{ text: "Its description", x: 0, width: 100 }],
+        opts: { size: 7 },
+      },
+    ]);
+    // Both moved to the next page, rather than the product staying behind.
+    expect(doc.getPageCount()).toBe(2);
+    expect(drawnOn.get("Product")).not.toBe(first);
+    expect(drawnOn.get("Product")).toBe(drawnOn.get("Its description"));
+  });
+
   it("repeats the headings at the top of each new page, until stopped", async () => {
     const { doc, w } = await Writer.create("t");
     const headings = () =>
