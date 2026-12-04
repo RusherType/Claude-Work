@@ -314,9 +314,27 @@ Tenant data is scoped by `workspace_id` and protected by RLS; shared reference d
     paid before ours ended: nothing is charged yet) or once it is canceled, unpaid, incomplete or
     paused, the trial's limit applies. `plan` still names the plan subscribed to, and the billing
     page says when a paid trial's limits start.
-  - Enforcing the SKU limit and the trial-end paywall is CD-091; it should gate paid features on
-    `status in ('active', 'past_due')`, and decide on repeated free trials (one per new
-    workspace today).
+- **Limits and paywall (CD-091, `0010_limits.sql`):**
+  - `plan_access(plan, status, trial_ends_at)` is the one rule: the workspace's own trial while
+    it runs, else a paid plan that is `active`, `past_due` or `trialing` (Stripe's trial).
+    Anything else means the plan has ended.
+  - `workspace_billing(workspace)` (members, with their own rights) returns whether the plan is
+    in force, the plan, status, trial end, SKU limit, product count and how many are over.
+  - **SKU limit:** `products.created_at` is now `not null`; a workspace's first N products by
+    `(created_at, id)` are within the limit (index `products_workspace_order`).
+    `over_limit_products(workspace, ids)` returns which of up to 500 given products are beyond
+    it (the catalog marks them). `classification_allowed(workspace, product)` returns `ok`,
+    `over_limit`, `plan_ended` or `unknown_product`: the classification jobs (CD-032, CD-034,
+    CD-061) must call it before any AI work, and leave the product queued otherwise.
+  - **Paywall:** a `require_plan` trigger on `products` (insert, update), `classifications`
+    (insert, update), `agent_questions` (update), `quotes` (insert) and `documents` (insert)
+    refuses a signed-in person's write once the plan has ended (SQLSTATE `CD402`, message
+    `plan_ended`), whether it comes directly or through a database function. Server code
+    without a signed-in user (store sync, jobs, webhooks) and deletions are not affected.
+    `workspace_has_access` (security definer, used by the trigger) is not callable by clients.
+  - **One free trial per person:** `start_trial` records the creator in `trial_claims` (the
+    SHA-256 of their lowercased email; server only). Their later workspaces start with the trial
+    already over. A workspace created by server code (no person) gets the trial.
 
 ## Tests
 

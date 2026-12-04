@@ -1,5 +1,6 @@
 /** CD-070/071: what to tell the person when the database refuses a document. */
 import { FIELD_MESSAGES } from "./schema";
+import { isPlanEnded, PLAN_ENDED_MESSAGE } from "@/lib/billing/plan-ended";
 
 export type DocumentFailure = { message: string; field?: string };
 
@@ -18,6 +19,7 @@ export function documentFailure(
 ): DocumentFailure {
   if (error?.message === "not_authenticated")
     return { message: "Your session has ended. Sign in again." };
+  if (isPlanEnded(error)) return { message: PLAN_ENDED_MESSAGE };
   if (error?.code === "42501")
     return {
       message:

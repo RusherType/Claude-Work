@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { overLimitIds } from "@/lib/billing/access";
 import { readFacts } from "@/lib/catalog/facts";
 import type { CatalogStatus } from "@/lib/catalog/listing";
 import { loadCard } from "@/lib/classification/card";
@@ -35,7 +36,7 @@ export default async function ProductPage(
   const supabase = await createClient();
   if (!supabase) throw new Error("Supabase is not configured");
   // Errors surface through app/app/error.tsx (plain message + retry).
-  const [product, card] = await Promise.all([
+  const [product, card, over] = await Promise.all([
     supabase
       .from("products")
       .select(
@@ -45,6 +46,7 @@ export default async function ProductPage(
       .eq("workspace_id", ctx.workspace.id)
       .maybeSingle(),
     loadCard(supabase, ctx.workspace.id, id),
+    overLimitIds(ctx.workspace.id, [id]),
   ]);
   if (product.error) throw new Error("Could not load the product");
   if (!product.data) notFound();
@@ -100,6 +102,20 @@ export default async function ProductPage(
           {saved === "outdated"
             ? "Saved. The confirmed code is now Outdated and needs to be checked again."
             : "Saved."}
+        </p>
+      )}
+
+      {over.has(p.id) && (
+        <p
+          data-testid="over-limit"
+          className="border-review bg-surface rounded-md border px-3 py-2 text-sm"
+        >
+          This product is over your plan&rsquo;s SKU limit, so it stays queued
+          and won&rsquo;t be classified until you choose a bigger plan. You can
+          still edit it and decide its code yourself.{" "}
+          <Link href="/app/settings/billing" className="text-brand underline">
+            See plans
+          </Link>
         </p>
       )}
 

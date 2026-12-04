@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { text } from "@/lib/catalog/schema";
+import { isPlanEnded, PLAN_ENDED_MESSAGE } from "@/lib/billing/plan-ended";
 
 const contentHash = z.string().regex(/^[0-9a-f]{64}$/);
 
@@ -116,6 +117,7 @@ export function decisionMessage(
 ): { message: string; field?: string } {
   if (error.message === "not_authenticated")
     return { message: "Your session has ended. Sign in again." };
+  if (isPlanEnded(error)) return { message: PLAN_ENDED_MESSAGE };
   if (error.code === "42501")
     return {
       message:

@@ -66,3 +66,12 @@ matches the record (docs/06-schema.md, "Documents").
 2. Trial ends day 14 → paywall → Stripe Checkout → back to app.
 3. Over SKU limit → new SKUs stay Queued with upgrade prompt; nothing deleted.
 4. Workspace delete → 7-day grace → hard delete; Shopify uninstall triggers the same.
+
+As built (CD-091): when the trial ends (or a paid plan is canceled, unpaid, incomplete or
+paused), the dashboard, catalog, review queue, landed cost and documents show a paywall: why the
+plan ended, that nothing is deleted, and "Choose a plan" for the owner (others are told to ask
+the owner). Billing and team stay reachable, and the database refuses changes until a plan is
+active again. Over the SKU limit, the newest products are marked "Over plan limit" in the
+catalog, and the dashboard, catalog, product page and billing page say how many and how to
+upgrade; people can still edit those products and decide their codes. Each person's first
+workspace gets the 14-day trial; later ones start without it.

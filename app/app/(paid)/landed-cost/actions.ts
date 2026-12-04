@@ -15,6 +15,7 @@ import { quoteInputSchema, saveQuoteSchema } from "@/lib/landed-cost/schema";
 import { figuresDigest, totalsToStore } from "@/lib/landed-cost/stored";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace";
+import { isPlanEnded, PLAN_ENDED_MESSAGE } from "@/lib/billing/plan-ended";
 
 // CD-051: search products, price a quote and save it. The form sends the person's choices as one
 // JSON field; Zod checks it, and the server loads codes, rates, fees and programs itself, so no
@@ -31,6 +32,7 @@ const MAX_PAYLOAD = 64 * 1024;
 
 /** What to tell the person when save_quote refuses (0007_quotes.sql). */
 function saveFailure(error: { code?: string; message?: string } | null) {
+  if (isPlanEnded(error)) return PLAN_ENDED_MESSAGE;
   if (error?.code === "42501")
     return "You can't save quotes in this workspace.";
   if (error?.message === "too_many_quotes")

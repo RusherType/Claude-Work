@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { importBatchSchema } from "@/lib/catalog/import";
 import { createClient, getCurrentUser } from "@/lib/supabase/server";
 import { listMyWorkspaces } from "@/lib/workspace";
+import { isPlanEnded, PLAN_ENDED_MESSAGE } from "@/lib/billing/plan-ended";
 
 // CD-022: one batch of already-checked rows per call. The browser checks every row first; this
 // re-validates the whole batch with the same schema, and the database (RLS plus import_products)
@@ -18,7 +19,9 @@ const WRITE_ROLES = new Set(["owner", "admin", "member"]);
 const REJECTED =
   "Some rows have values the catalog does not accept. Download the rows that were not imported, fix them and import that file.";
 
-function failure(error: { code?: string }): BatchResult {
+function failure(error: { code?: string; message?: string }): BatchResult {
+  if (isPlanEnded(error))
+    return { status: "error", retryable: false, message: PLAN_ENDED_MESSAGE };
   switch (error.code) {
     case "42501":
       return {

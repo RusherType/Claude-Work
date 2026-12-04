@@ -19,6 +19,8 @@ export type CatalogRow = {
   status: Exclude<CatalogStatus, "unclassified"> | null;
   checked_at: string | null;
   confidence: number | null;
+  /** Beyond the plan's SKU limit: stays queued until the workspace upgrades (CD-091). */
+  overLimit: boolean;
 };
 
 const statusOf = (r: CatalogRow): CatalogStatus => r.status ?? "unclassified";
@@ -157,6 +159,7 @@ export function CatalogTable({ rows }: { rows: CatalogRow[] }) {
                 <td className="px-3 py-2">
                   <StatusChip status={statusOf(r)} />
                   <Confidence row={r} />
+                  <OverLimit row={r} />
                 </td>
                 <td className="px-3 py-2 font-mono text-xs">
                   {day(r.checked_at)}
@@ -200,12 +203,22 @@ export function CatalogTable({ rows }: { rows: CatalogRow[] }) {
               <span className="flex flex-wrap items-center gap-2">
                 <StatusChip status={statusOf(r)} />
                 <Confidence row={r} />
+                <OverLimit row={r} />
               </span>
             </div>
           </li>
         ))}
       </ul>
     </div>
+  );
+}
+
+function OverLimit({ row }: { row: CatalogRow }) {
+  if (!row.overLimit) return null;
+  return (
+    <span className="text-review mt-1 block text-xs font-medium">
+      Over plan limit
+    </span>
   );
 }
 

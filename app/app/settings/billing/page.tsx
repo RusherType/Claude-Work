@@ -13,6 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 import { formatCentsUsd } from "@/lib/tariff/money";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ChoosePlan, ManageBilling } from "./billing-buttons";
+import { OverLimitNotice } from "../../_billing/over-limit-notice";
 
 export const metadata: Metadata = { title: "Billing · ClearDuty" };
 
@@ -133,6 +134,10 @@ export default async function BillingPage(
           {used.toLocaleString("en-US")} of{" "}
           {s.sku_limit.toLocaleString("en-US")} SKUs in use.
         </p>
+        <OverLimitNotice
+          overLimit={Math.max(used - s.sku_limit, 0)}
+          skuLimit={s.sku_limit}
+        />
         {/* Any plan that went through Stripe has a customer: card, invoices, changes. */}
         {canManage && !onTrial && (
           <div className="pt-1">

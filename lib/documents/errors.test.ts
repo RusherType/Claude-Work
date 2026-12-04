@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { documentFailure } from "./errors";
 
 describe("documentFailure", () => {
+  it("says the plan has ended (CD-091)", () => {
+    expect(
+      documentFailure({ code: "CD402", message: "plan_ended" }).message,
+    ).toMatch(/plan has ended/);
+  });
+
   it("names the field the database refused", () => {
     expect(documentFailure({ code: "22023", message: "invalid_date" })).toEqual(
       {

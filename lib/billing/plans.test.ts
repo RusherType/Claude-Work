@@ -3,8 +3,11 @@ import {
   carriedTrialEnd,
   daysLeft,
   hasLiveSubscription,
+  overLimitText,
+  planEndedReason,
   statusWords,
 } from "./plans";
+import { isPlanEnded, PLAN_ENDED_MESSAGE } from "./plan-ended";
 
 const now = new Date("2026-12-01T12:00:00Z");
 
@@ -59,5 +62,45 @@ describe("billing rules", () => {
   it("names statuses, and shows an unknown one as it is", () => {
     expect(statusWords("past_due")).toBe("Payment failed");
     expect(statusWords("toString")).toBe("toString");
+  });
+});
+
+describe("limits and paywall wording (CD-091)", () => {
+  it("says why the plan is no longer in force", () => {
+    const reason = (plan: string, status: string, trialEndsAt: string | null) =>
+      planEndedReason({ plan, status, trialEndsAt });
+    expect(reason("trial", "trialing", "2026-11-30T09:00:00.000Z")).toBe(
+      "Your free trial ended on 2026-11-30.",
+    );
+    expect(reason("trial", "trialing", null)).toBe(
+      "This workspace has no free trial.",
+    );
+    expect(reason("growth", "unpaid", null)).toMatch(
+      /payments didn't go through/,
+    );
+    expect(reason("growth", "incomplete", null)).toMatch(
+      /first payment goes through/,
+    );
+    expect(reason("growth", "incomplete_expired", null)).toMatch(
+      /wasn't completed/,
+    );
+    expect(reason("growth", "paused", null)).toBe("Your plan is paused.");
+    expect(reason("growth", "canceled", null)).toBe("Your plan has ended.");
+  });
+
+  it("counts the products over the limit, and says nothing is deleted", () => {
+    expect(overLimitText(1, 100)).toBe(
+      "1 product is over your plan's limit of 100 SKUs. They stay queued and won't be classified until you choose a bigger plan. Nothing is deleted.",
+    );
+    expect(overLimitText(1200, 1000)).toMatch(
+      /^1,200 products are over your plan's limit of 1,000 SKUs\./,
+    );
+  });
+
+  it("recognises the database's plan-ended refusal", () => {
+    expect(isPlanEnded({ code: "CD402", message: "plan_ended" })).toBe(true);
+    expect(isPlanEnded({ code: "42501", message: "not_allowed" })).toBe(false);
+    expect(isPlanEnded(null)).toBe(false);
+    expect(PLAN_ENDED_MESSAGE).toMatch(/nothing has been deleted/);
   });
 });

@@ -38,7 +38,11 @@ const ADMIN_EDITABLE = new Set([
 ]);
 const PER_USER = new Set(["profiles"]);
 // Tables only SECURITY DEFINER functions touch: RLS on and no policies at all.
-const PRIVATE = new Set(["admin_mfa_attempts", "stripe_events"]);
+const PRIVATE = new Set([
+  "admin_mfa_attempts",
+  "stripe_events",
+  "trial_claims",
+]);
 const tenantTables = [...schema.tables.keys()].filter(
   (t) =>
     !SHARED.has(t) && !PER_USER.has(t) && !PRIVATE.has(t) && t !== "workspaces",

@@ -65,3 +65,34 @@ export function carriedTrialEnd(
     ? Math.floor(end / 1000)
     : undefined;
 }
+
+/** CD-091: why a workspace's plan is no longer in force, for the paywall. */
+export function planEndedReason(s: {
+  plan: string;
+  status: string;
+  trialEndsAt: string | null;
+}): string {
+  if (s.plan === "trial")
+    return s.trialEndsAt
+      ? `Your free trial ended on ${s.trialEndsAt.slice(0, 10)}.`
+      : "This workspace has no free trial.";
+  switch (s.status) {
+    case "unpaid":
+      return "Your plan is on hold because payments didn't go through.";
+    case "incomplete":
+      return "Your plan starts once the first payment goes through.";
+    case "incomplete_expired":
+      return "The first payment for your plan wasn't completed.";
+    case "paused":
+      return "Your plan is paused.";
+    default:
+      return "Your plan has ended.";
+  }
+}
+
+/** CD-091: the products beyond the plan's SKU limit, and what happens to them. */
+export function overLimitText(overLimit: number, skuLimit: number): string {
+  const n = overLimit.toLocaleString("en-US");
+  const products = overLimit === 1 ? `${n} product is` : `${n} products are`;
+  return `${products} over your plan's limit of ${skuLimit.toLocaleString("en-US")} SKUs. They stay queued and won't be classified until you choose a bigger plan. Nothing is deleted.`;
+}

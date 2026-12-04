@@ -915,3 +915,39 @@ fails with the old order. Notes for later tickets:
   dropped; numbers, abbreviations and codes ("37.5%", "e.g.", "U.S.", "6109.10.0012") are kept.
 - The test that the API's message is never passed on now puts the message where the SDK
   reads it, and checks the error type.
+
+**CD-091 (limits and paywall), plan** (billing and a migration: recorded here, not waiting).
+- **Who may use what** (one SQL rule, `plan_access`): the workspace's own trial while it runs,
+  else a paid plan that is active, past due (grace) or in Stripe's trial. Anything else (trial
+  over, canceled, unpaid, incomplete, paused) is "plan ended". Data is never deleted.
+- **SKU limit:** a workspace's first N products (oldest first; ties by id) are within the
+  plan's limit. Products beyond it stay Queued: `classification_allowed(workspace, product)`
+  answers `ok`, `over_limit`, `plan_ended` or `unknown_product`, and the classification jobs
+  (CD-032, CD-034, CD-061) must call it before any AI work. Imports and Shopify sync still add
+  products (docs/05 Flow F: nothing is lost); people can still confirm or override codes on any
+  product, since the limit is about the AI work the plan pays for.
+- **Paywall:** once the plan has ended, the app's pages show a paywall instead of their
+  content (billing, team and platform admin stay reachable), and the database refuses a
+  signed-in person's writes to products, classifications, answers, quotes and documents
+  (`plan_ended`), whatever the route; background jobs are not blocked by it. Deleting stays
+  allowed.
+- **One free trial per person:** a person's first workspace gets the 14-day trial; later ones
+  start without one (keyed by a hash of the email, so deleting the account doesn't reset it).
+  Owner decision to revisit: agencies with several brands pay for each.
+- UI: the catalog marks over-limit products, and the dashboard, catalog, product page and
+  billing page say how many are over and how to upgrade.
+- Seats per plan are not in CD-091's acceptance; not enforced yet (to decide with the owner).
+
+**CD-091 (limits and paywall), built** as planned above: `0010_limits.sql`, the `(paid)` route
+group (dashboard, catalog, review, landed cost, documents) whose layout shows the paywall,
+over-limit markers and notices, and the plan-ended message in every saving action.
+- Tests: `tests/db/limits.test.ts` (9: the access rule, counts for members only, the oldest-first
+  order with ties by id, the jobs' answer, refusals through direct writes, `import_products` and
+  `create_classification_sheet`, deletion and server code still allowed, paid statuses, every
+  guarded table, one trial per person even after re-signing up); nine mutations of the migration
+  each caught. Unit tests for the wording and each action's plan-ended message;
+  `tests/e2e/limits.spec.ts` for the markers and the paywall (CI).
+- Pages moved into `app/app/(paid)/` without changing any URL; billing, team and admin stay
+  outside, so they open when the plan has ended.
+- Not done here, recorded for later: seats per plan (owner decision), and calling
+  `classification_allowed` from the classification jobs (CD-032 onwards, which don't exist yet).

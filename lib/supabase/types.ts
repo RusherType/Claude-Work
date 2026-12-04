@@ -785,7 +785,7 @@ export type Database = {
       products: {
         Row: {
           content_hash: string | null;
-          created_at: string | null;
+          created_at: string;
           currency: string | null;
           customs_value: number | null;
           description: string | null;
@@ -807,7 +807,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           content_hash?: string | null;
-          created_at?: string | null;
+          created_at?: string;
           currency?: string | null;
           customs_value?: number | null;
           description?: string | null;
@@ -828,7 +828,7 @@ export type Database = {
         };
         Update: {
           content_hash?: string | null;
-          created_at?: string | null;
+          created_at?: string;
           currency?: string | null;
           customs_value?: number | null;
           description?: string | null;
@@ -1445,6 +1445,22 @@ export type Database = {
         };
         Relationships: [];
       };
+      trial_claims: {
+        Row: {
+          claimed_at: string;
+          email_sha256: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          claimed_at?: string;
+          email_sha256: string;
+        };
+        Update: {
+          claimed_at?: string;
+          email_sha256?: string;
+        };
+        Relationships: [];
+      };
       workspaces: {
         Row: {
           business_type: string | null;
@@ -1650,6 +1666,10 @@ export type Database = {
         Args: { p_user: string; p_workspace: string };
         Returns: undefined;
       };
+      classification_allowed: {
+        Args: { p_product: string; p_workspace: string };
+        Returns: string;
+      };
       clean_profile_name: { Args: { p_name: string }; Returns: string };
       confirm_classification: {
         Args: {
@@ -1756,6 +1776,12 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: number;
       };
+      over_limit_products: {
+        Args: { p_ids: string[]; p_workspace: string };
+        Returns: {
+          id: string;
+        }[];
+      };
       override_classification: {
         Args: {
           p_code: string;
@@ -1768,6 +1794,10 @@ export type Database = {
           p_reason: string;
         };
         Returns: string;
+      };
+      plan_access: {
+        Args: { p_plan: string; p_status: string; p_trial_ends_at: string };
+        Returns: boolean;
       };
       product_content_hash: {
         Args: {
@@ -1816,6 +1846,19 @@ export type Database = {
       };
       show_limit: { Args: Record<PropertyKey, never>; Returns: number };
       show_trgm: { Args: { "": string }; Returns: string[] };
+      workspace_billing: {
+        Args: { p_workspace: string };
+        Returns: {
+          has_access: boolean;
+          over_limit: number;
+          plan: string;
+          sku_limit: number;
+          skus: number;
+          status: string;
+          trial_ends_at: string;
+        }[];
+      };
+      workspace_has_access: { Args: { p_workspace: string }; Returns: boolean };
       workspace_members: {
         Args: { p_workspace: string };
         Returns: {

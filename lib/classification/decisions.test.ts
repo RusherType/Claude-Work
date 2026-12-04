@@ -184,6 +184,13 @@ describe("returning after a decision", () => {
 });
 
 describe("decisionMessage", () => {
+  it("says the plan has ended rather than blaming the person's role (CD-091)", () => {
+    for (const kind of ["confirm", "override", "answer"] as const)
+      expect(
+        decisionMessage(kind, { code: "CD402", message: "plan_ended" }).message,
+      ).toMatch(/plan has ended.*Billing/);
+  });
+
   it("explains each refusal in plain words", () => {
     expect(decisionMessage("confirm", { code: "42501" }).message).toMatch(
       /can't change codes in this workspace/,

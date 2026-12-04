@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { getBilling, overLimitIds } from "@/lib/billing/access";
 import { COUNTRIES } from "@/lib/countries";
 import {
   listingHref,
@@ -16,6 +17,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { field, primary, secondary } from "@/lib/ui/styles";
 import { getWorkspaceContext } from "@/lib/workspace";
+import { OverLimitNotice } from "../../_billing/over-limit-notice";
 import { CatalogTable, type CatalogRow } from "./catalog-table";
 
 export const metadata: Metadata = { title: "Catalog · ClearDuty" };
@@ -47,12 +49,13 @@ export default async function CatalogPage(props: PageProps<"/app/catalog">) {
   const from = (listing.page - 1) * PAGE_SIZE;
 
   // Errors surface through app/app/error.tsx (plain message + retry).
-  const [rows, facets] = await Promise.all([
+  const [rows, facets, billing] = await Promise.all([
     query
       .order("created_at", { ascending: false })
       .order("id")
       .range(from, from + PAGE_SIZE - 1),
     supabase.rpc("catalog_facets", { p_workspace_id: workspace.id }),
+    getBilling(workspace.id),
   ]);
   // A page past the end (stale or hand-edited link): PostgREST answers 416 (PGRST103) without a
   // count, so go to page 1; when the offset only reaches the end, go to the last page.
@@ -72,6 +75,19 @@ export default async function CatalogPage(props: PageProps<"/app/catalog">) {
     listing.q || listing.status || listing.origin || listing.chapter,
   );
   const pages = pageCount(total);
+  // Products beyond the plan's SKU limit stay queued (CD-091): mark them on this page.
+  const over = billing?.overLimit
+    ? await overLimitIds(
+        workspace.id,
+        (rows.data ?? [])
+          .map((r) => r.id)
+          .filter((id): id is string => id !== null),
+      )
+    : new Set<string>();
+  const tableRows = (rows.data as Omit<CatalogRow, "overLimit">[]).map((r) => ({
+    ...r,
+    overLimit: over.has(r.id),
+  }));
 
   if (totalProducts === 0) {
     return (
@@ -101,6 +117,13 @@ export default async function CatalogPage(props: PageProps<"/app/catalog">) {
           Import products
         </Link>
       </div>
+
+      {billing && (
+        <OverLimitNotice
+          overLimit={billing.overLimit}
+          skuLimit={billing.skuLimit}
+        />
+      )}
 
       {/* Keyed by the filters: a link (e.g. Clear filters) keeps this form mounted, and inputs only
           take their defaultValue on mount, so remount it whenever the filters change. */}
@@ -173,7 +196,7 @@ export default async function CatalogPage(props: PageProps<"/app/catalog">) {
           : `Showing ${(from + 1).toLocaleString()}–${Math.min(from + PAGE_SIZE, total).toLocaleString()} of ${total.toLocaleString()}`}
       </p>
 
-      {total > 0 && <CatalogTable rows={rows.data as CatalogRow[]} />}
+      {total > 0 && <CatalogTable rows={tableRows} />}
 
       {pages > 1 && (
         <nav aria-label="Pages" className="flex items-center gap-4 text-sm">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { createWorkspace, type ActionState } from "./workspace-actions";
+import { createWorkspace, type ActionState } from "../workspace-actions";
 
 const BUSINESS_TYPES = [
   { value: "dtc_to_us", label: "I sell to US shoppers from abroad" },

@@ -191,6 +191,7 @@ describe("saveQuote", () => {
     [{ code: "P0001", message: "too_many_quotes" }, /in the last hour/],
     [{ code: "P0001", message: "quote_limit" }, /limit of 2,000/],
     [{ code: "42501", message: "not_allowed" }, /can't save quotes/],
+    [{ code: "CD402", message: "plan_ended" }, /plan has ended/],
     [{ code: "23514", message: "check" }, /problem on our side/],
   ])("explains a refusal from the database (%j)", async (error, message) => {
     const q = priced("523.49");
