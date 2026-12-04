@@ -142,6 +142,8 @@ session" prompt from `docs/10-master-prompt.md`.
     the backup retention period, and each subprocessor's data region;
   - confirm each AI provider's terms don't allow training on your data (Anthropic, Voyage AI),
     and whether your analytics need a cookie consent banner;
+  - confirm keeping a one-way fingerprint of trial users' emails for 12 months (one free
+    trial per person) is fine, as the privacy policy now says;
   - have a US trade attorney review all five, write the disclaimer, liability and dispute
     sections, and confirm the refund policy and the EU/UK transfer clauses;
   - then tell Claude to remove the DRAFT banner and `noindex` (`app/legal/layout.tsx`).

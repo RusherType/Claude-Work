@@ -9,6 +9,7 @@ import { primary } from "@/lib/ui/styles";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { CostBreakdown } from "../../cost-breakdown";
 import { DeleteQuote } from "./delete-quote";
+import { paywallFor } from "../../../paywall";
 
 export const metadata: Metadata = { title: "Quote · ClearDuty" };
 
@@ -21,6 +22,8 @@ export default async function QuotePage(
   const ctx = await getWorkspaceContext();
   if (!ctx) redirect("/sign-in?next=/app/landed-cost");
   if (!ctx.workspace) redirect("/app");
+  const blocked = await paywallFor(ctx.workspace);
+  if (blocked) return blocked;
   const { id } = await props.params;
   const { saved } = await props.searchParams;
   if (!quoteId.safeParse(id).success) notFound();

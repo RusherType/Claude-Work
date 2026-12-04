@@ -9,6 +9,7 @@ import { getWorkspaceContext } from "@/lib/workspace";
 import { ClassificationCard } from "../_classification/classification-card";
 import { ProductSummary } from "./product-summary";
 import { ReviewShortcuts } from "./shortcuts";
+import { paywallFor } from "../paywall";
 
 export const metadata: Metadata = { title: "Review queue · ClearDuty" };
 
@@ -27,6 +28,8 @@ export default async function ReviewPage(props: PageProps<"/app/review">) {
   const ctx = await getWorkspaceContext();
   if (!ctx) redirect("/sign-in?next=/app/review");
   if (!ctx.workspace) redirect("/app");
+  const blocked = await paywallFor(ctx.workspace);
+  if (blocked) return blocked;
   const params = await props.searchParams;
   const requested =
     typeof params.at === "string" && UUID.test(params.at) ? params.at : null;

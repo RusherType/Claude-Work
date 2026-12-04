@@ -11,6 +11,7 @@ const DOC = "7a2d2f43-3d8f-4f0c-9a59-0a3c8d0f4b22";
 const mocks = vi.hoisted(() => ({
   getWorkspaceContext: vi.fn(),
   rpc: vi.fn(),
+  planInForce: vi.fn(async () => true),
   redirect: vi.fn((to: string) => {
     throw new Error(`REDIRECT ${to}`);
   }),
@@ -22,6 +23,7 @@ vi.mock("@/lib/workspace", () => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ rpc: mocks.rpc }),
 }));
+vi.mock("@/lib/billing/access", () => ({ planInForce: mocks.planInForce }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
@@ -222,6 +224,14 @@ describe("searchInvoiceProducts", () => {
     expect(await searchInvoiceProducts("tee")).toEqual({
       ok: false,
       message: "Your session has ended. Sign in again.",
+    });
+  });
+
+  it("doesn't search once the plan has ended (CD-091)", async () => {
+    mocks.planInForce.mockResolvedValueOnce(false);
+    expect(await searchInvoiceProducts("tee")).toEqual({
+      ok: false,
+      message: expect.stringMatching(/plan has ended/),
     });
   });
 });

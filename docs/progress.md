@@ -978,3 +978,51 @@ is seeded as data; nothing about the partner is hard-coded.
   order is completed; the link then stops working. Every step is audited.
 - **Not in scope:** refunds and cancellation after payment (handled in Stripe by the owner for
   now), automatic partner emails (CD-062).
+
+**CD-091 review and security audit, round 1.** The review asked for changes and the audit failed
+on the same High; all fixed:
+- **The limit's order is the database's** (High): a member could back-date a product, or move one
+  in from another workspace, to bring it within the limit. `protect_product_keys` now sets a
+  signed-in person's new product to now, keeps `created_at` on edits and refuses changing `id`
+  or `workspace_id`.
+- **The paywall is on every page, not the layout:** a layout doesn't run again on client
+  navigation and doesn't stop the page rendering behind it (Next 16 docs, "Layouts and auth
+  checks"). Every page in `app/app/(paid)` calls `paywallFor` first (a unit test checks each
+  one); the layout is gone. Billing is read once per request (`cache`). A workspace without a
+  subscription row counts as no plan. The calculator and product searches refuse once the plan
+  has ended.
+- **AI runs are checked by the database:** `agent_runs` refuses a run for a product over the
+  limit or once the plan has ended, so a job that forgets to ask can't spend.
+- **An outsider learns nothing:** the paywall trigger only checks members' writes; anyone else
+  gets row-level security's answer, paying or not.
+- **Trials:** emails are normalised (`+tag`, Gmail dots) before hashing; an email change keeps
+  the claim; a signed-in person with no email gets no trial; earlier creators are backfilled from
+  the audit log; later workspaces have no trial date (the app says "no free trial", not "ended
+  today"); claims are kept 12 months and disclosed in the privacy draft, docs/03 and the owner
+  checklist. `start_trial` raises if the trial plan is missing.
+- **A ceiling:** 50,000 products per workspace, whoever adds them; `workspace_billing` and the
+  other limit functions answer members only and count without per-row policy checks (fast at
+  the ceiling).
+- **Clearing a store link stays allowed** after the plan ended (deleting an integration clears
+  `integration_id` on its products), but not with any other change.
+- Tests: confirm, override, answer and `save_quote` are refused after the plan ended through
+  their functions (`review.test.ts`, `quotes.test.ts`); each guarded table's trigger events are
+  asserted exactly; the import and product-save messages moved to `lib/catalog` with tests;
+  Playwright now moves around the app by its links after the trial ends and loads every paid
+  page. Thirteen more mutations of the migration are each caught.
+- Wording: "It/They won't be classified until the plan allows more SKUs" (fits Pro and people
+  who can't change the plan).
+- **Owner decisions recorded** (not built):
+  - the PRD says "100 *active* SKUs", but every product counts and products with confirmed codes
+    can't be deleted, so a full workspace can't make room without upgrading: an archive flag, or
+    counting only active products, is the owner's call;
+  - deleting products that only have AI suggestions moves the window, so suggestions could be
+    harvested in batches: a cap on AI runs per billing period (counted from `agent_runs`) would
+    close it;
+  - "one trial per person" is a soft control (several real addresses get several trials); a card
+    at trial start is the only strong one;
+  - CD-021: a store install creating a workspace must decide whom it claims the trial for;
+  - after the plan ends, documents can still be downloaded by their links but the pages listing
+    them show the paywall: the data export (Settings, docs/04) should link them;
+  - a keyed hash (pepper in Vault) for trial claims, at CD-104; and the storage quota per plan
+    from CD-070/071 stays deferred (documents are stored as data, capped per workspace).

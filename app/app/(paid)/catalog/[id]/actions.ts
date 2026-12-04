@@ -9,10 +9,10 @@ import {
   editErrors,
   formToProductEdit,
   productEditSchema,
+  productSaveMessage,
 } from "@/lib/catalog/product-edit";
 import { createClient, getCurrentUser } from "@/lib/supabase/server";
 import { listMyWorkspaces } from "@/lib/workspace";
-import { isPlanEnded, PLAN_ENDED_MESSAGE } from "@/lib/billing/plan-ended";
 
 // CD-024: save a product's details and facts. Zod validates the form; the role is checked here
 // for a clear message; RLS and the products_outdated trigger are the real enforcement (a change
@@ -137,13 +137,7 @@ export async function saveProduct(
     .eq("updated_at", t.data.version)
     .select("id");
   if (saved.error) {
-    return fail(
-      isPlanEnded(saved.error)
-        ? PLAN_ENDED_MESSAGE
-        : saved.error.code === "23514"
-          ? "The catalog refused a value. Check the highlighted rules and try again."
-          : "Couldn't save because of a problem on our side. Try again.",
-    );
+    return fail(productSaveMessage(saved.error));
   }
   if (!saved.data?.length) {
     return fail(

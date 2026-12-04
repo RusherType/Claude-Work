@@ -16,6 +16,7 @@ import { figuresDigest, totalsToStore } from "@/lib/landed-cost/stored";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { isPlanEnded, PLAN_ENDED_MESSAGE } from "@/lib/billing/plan-ended";
+import { planInForce } from "@/lib/billing/access";
 
 // CD-051: search products, price a quote and save it. The form sends the person's choices as one
 // JSON field; Zod checks it, and the server loads codes, rates, fees and programs itself, so no
@@ -75,6 +76,8 @@ export async function searchProducts(query: string): Promise<SearchResult> {
   const s = await session();
   if (!s)
     return { ok: false, message: "Your session has ended. Sign in again." };
+  if (!(await planInForce(s.ctx.workspace.id)))
+    return { ok: false, message: PLAN_ENDED_MESSAGE };
   return searchCatalog(s.supabase, s.ctx.workspace.id, q.data);
 }
 
@@ -95,6 +98,9 @@ export async function calculateQuote(
       status: "error",
       message: "Your session has ended. Sign in again.",
     };
+  // The calculator is a paid feature (CD-091); saving is also refused by the database.
+  if (!(await planInForce(s.ctx.workspace.id)))
+    return { status: "error", message: PLAN_ENDED_MESSAGE };
   const quote = await computeQuote(s.supabase, s.ctx.workspace.id, parsed.data);
   if (!quote.ok) return { status: "error", message: quote.message };
   return { status: "priced", quote };

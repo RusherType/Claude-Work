@@ -7,6 +7,7 @@ import { COUNTRIES } from "@/lib/countries";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { OverLimitNotice } from "../_billing/over-limit-notice";
 import { CreateWorkspaceForm } from "./create-workspace-form";
+import { paywallFor } from "./paywall";
 
 export const metadata: Metadata = { title: "Dashboard · ClearDuty" };
 
@@ -30,6 +31,8 @@ export default async function AppHome() {
     );
   }
 
+  const blocked = await paywallFor(ctx.workspace);
+  if (blocked) return blocked;
   const billing = await getBilling(ctx.workspace.id);
   return (
     <div className="flex flex-col gap-4">

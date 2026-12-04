@@ -6,6 +6,7 @@ import { INCOTERMS } from "@/lib/documents/schema";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { InvoiceForm } from "./invoice-form";
+import { paywallFor } from "../../../paywall";
 
 export const metadata: Metadata = {
   title: "New commercial invoice · ClearDuty",
@@ -24,6 +25,8 @@ export default async function NewInvoicePage() {
   const ctx = await getWorkspaceContext();
   if (!ctx) redirect("/sign-in?next=/app/documents/invoice/new");
   if (!ctx.workspace) redirect("/app");
+  const blocked = await paywallFor(ctx.workspace);
+  if (blocked) return blocked;
   if (ctx.workspace.role === "viewer") redirect("/app/documents");
   const supabase = await createClient();
   if (!supabase) throw new Error("Supabase is not configured");

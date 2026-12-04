@@ -157,6 +157,21 @@ describeDb("quotes (live database)", () => {
       });
     }));
 
+  it("refuses to save once the workspace's plan has ended (CD-091)", () =>
+    scenario(async () => {
+      const p = await seedProduct();
+      await db.query(
+        "update subscriptions set trial_ends_at = now() - interval '1 day' where workspace_id = $1",
+        [ws],
+      );
+      await as(user.member, async () => {
+        expect((await save(ws, quote, [line(p)])).error).toEqual({
+          code: "CD402",
+          message: "plan_ended",
+        });
+      });
+    }));
+
   it("refuses viewers, other workspaces and anonymous callers", () =>
     scenario(async () => {
       const p = await seedProduct();

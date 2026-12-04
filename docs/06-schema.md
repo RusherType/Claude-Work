@@ -318,23 +318,38 @@ Tenant data is scoped by `workspace_id` and protected by RLS; shared reference d
   - `plan_access(plan, status, trial_ends_at)` is the one rule: the workspace's own trial while
     it runs, else a paid plan that is `active`, `past_due` or `trialing` (Stripe's trial).
     Anything else means the plan has ended.
-  - `workspace_billing(workspace)` (members, with their own rights) returns whether the plan is
-    in force, the plan, status, trial end, SKU limit, product count and how many are over.
+  - `workspace_billing(workspace)`, `over_limit_products` and `classification_allowed` are
+    security definer and answer only members (and server code with no signed-in user); their
+    counts skip the per-row policy check, so they stay cheap on a large catalog.
+    `workspace_billing` returns whether the plan is in force, the plan, status, trial end, SKU
+    limit, product count and how many are over.
   - **SKU limit:** `products.created_at` is now `not null`; a workspace's first N products by
-    `(created_at, id)` are within the limit (index `products_workspace_order`).
+    `(created_at, id)` are within the limit (index `products_workspace_order`). That order is
+    the database's: `protect_product_keys` sets a signed-in person's new product to now, keeps
+    `created_at` on edits, and refuses changing a product's `id` or `workspace_id` (42501
+    `immutable_product_key`); server code (store sync) may keep the store's dates.
     `over_limit_products(workspace, ids)` returns which of up to 500 given products are beyond
     it (the catalog marks them). `classification_allowed(workspace, product)` returns `ok`,
-    `over_limit`, `plan_ended` or `unknown_product`: the classification jobs (CD-032, CD-034,
-    CD-061) must call it before any AI work, and leave the product queued otherwise.
+    `over_limit`, `plan_ended` or `unknown_product`. The jobs ask it before any AI work, and
+    `agent_runs` enforces it: a run for a product over the limit, or once the plan has ended,
+    is refused (`CD402` with that answer as the message).
+  - **Ceiling:** at most 50,000 products per workspace, whoever adds them (`too_many_products`,
+    checked once per statement).
   - **Paywall:** a `require_plan` trigger on `products` (insert, update), `classifications`
     (insert, update), `agent_questions` (update), `quotes` (insert) and `documents` (insert)
-    refuses a signed-in person's write once the plan has ended (SQLSTATE `CD402`, message
-    `plan_ended`), whether it comes directly or through a database function. Server code
-    without a signed-in user (store sync, jobs, webhooks) and deletions are not affected.
+    refuses a member's write once the plan has ended (SQLSTATE `CD402`, message `plan_ended`),
+    whether it comes directly or through a database function. Anyone who isn't a member is left
+    to row-level security, so they learn nothing about another workspace's plan. Server code
+    without a signed-in user (store sync, jobs, webhooks) and deletions are not affected, and
+    clearing a product's store link (when its integration is deleted) is allowed.
     `workspace_has_access` (security definer, used by the trigger) is not callable by clients.
-  - **One free trial per person:** `start_trial` records the creator in `trial_claims` (the
-    SHA-256 of their lowercased email; server only). Their later workspaces start with the trial
-    already over. A workspace created by server code (no person) gets the trial.
+  - **One free trial per person:** `start_trial` records the creator in `trial_claims`: the
+    SHA-256 of their email, normalised by `trial_email_key` (lower case, no `+tag`, Gmail
+    without dots), kept 12 months; earlier creators were backfilled from the audit log, and an
+    email change carries the claim to the new address. Later workspaces, and a signed-in person
+    with no email, start with `trial_ends_at` null (no trial). A workspace created by server code
+    (no person) gets the trial: CD-021 must decide whom a store install claims it for. It raises
+    `no_trial_plan` if the trial plan is missing, so every workspace has a subscription row.
 
 ## Tests
 

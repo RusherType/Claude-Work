@@ -72,7 +72,11 @@ test.describe("limits and paywall", () => {
     ).toBeVisible();
     await expect(page.getByTestId("over-limit")).toHaveCount(0);
 
-    // The trial ends: every paid page shows the paywall; billing and team still open.
+    const productPath = new URL(page.url()).pathname;
+
+    // The trial ends while the catalog is open: moving around in the app (no full page load)
+    // shows the paywall, and so does every paid page loaded afresh. Billing and team still open.
+    await page.goto("/app/catalog");
     await withLocalDb((db) =>
       db.query(
         `update public.subscriptions s set trial_ends_at = '2026-11-20T10:00:00Z'
@@ -80,22 +84,31 @@ test.describe("limits and paywall", () => {
         [company],
       ),
     );
+    const paywall = page.getByRole("heading", {
+      name: "Choose a plan to keep using ClearDuty",
+    });
+    for (const link of ["Review queue", "Landed cost", "Catalog"]) {
+      await page.getByRole("banner").getByRole("link", { name: link }).click();
+      await expect(paywall, link).toBeVisible();
+    }
     for (const path of [
       "/app",
       "/app/catalog",
+      productPath,
+      "/app/catalog/import",
+      "/app/review",
       "/app/landed-cost",
+      "/app/landed-cost/quotes",
       "/app/documents",
+      "/app/documents/invoice/new",
     ]) {
       await page.goto(path);
-      await expect(
-        page.getByRole("heading", {
-          name: "Choose a plan to keep using ClearDuty",
-        }),
-        path,
-      ).toBeVisible();
+      await expect(paywall, path).toBeVisible();
       await expect(
         page.getByText("Your free trial ended on 2026-11-20."),
       ).toBeVisible();
+      // The page's own content isn't rendered behind it.
+      await expect(page.getByText("Oldest mug"), path).toHaveCount(0);
     }
     await page.getByRole("link", { name: "Choose a plan" }).click();
     await expect(

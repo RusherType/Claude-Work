@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ClassificationCard } from "../../_classification/classification-card";
 import { ProductForm, type ProductValues } from "./product-form";
+import { paywallFor } from "../../paywall";
 
 export const metadata: Metadata = { title: "Product · ClearDuty" };
 
@@ -25,6 +26,8 @@ export default async function ProductPage(
   const ctx = await getWorkspaceContext();
   if (!ctx) redirect("/sign-in?next=/app/catalog");
   if (!ctx.workspace) redirect("/app");
+  const blocked = await paywallFor(ctx.workspace);
+  if (blocked) return blocked;
   const { id } = await props.params;
   const { saved, decided, from } = await props.searchParams;
   const decidedText =
@@ -110,9 +113,9 @@ export default async function ProductPage(
           data-testid="over-limit"
           className="border-review bg-surface rounded-md border px-3 py-2 text-sm"
         >
-          This product is over your plan&rsquo;s SKU limit, so it stays queued
-          and won&rsquo;t be classified until you choose a bigger plan. You can
-          still edit it and decide its code yourself.{" "}
+          This product is over your plan&rsquo;s SKU limit, so it won&rsquo;t be
+          classified until the plan allows more SKUs. You can still edit it and
+          decide its code yourself.{" "}
           <Link href="/app/settings/billing" className="text-brand underline">
             See plans
           </Link>

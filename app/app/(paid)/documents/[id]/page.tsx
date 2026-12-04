@@ -14,6 +14,7 @@ import { formatMoney, invoiceTotals } from "@/lib/tariff/money";
 import { primary, secondary } from "@/lib/ui/styles";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { DeleteDocument } from "../delete-document";
+import { paywallFor } from "../../paywall";
 
 export const metadata: Metadata = { title: "Document · ClearDuty" };
 
@@ -26,6 +27,8 @@ export default async function DocumentPage(
   const ctx = await getWorkspaceContext();
   if (!ctx) redirect("/sign-in?next=/app/documents");
   if (!ctx.workspace) redirect("/app");
+  const blocked = await paywallFor(ctx.workspace);
+  if (blocked) return blocked;
   const { id } = await props.params;
   const { created } = await props.searchParams;
   if (!documentId.safeParse(id).success) notFound();

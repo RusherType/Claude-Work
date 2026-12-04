@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { Calculator } from "./calculator";
 import { QUOTE_ROW_COLUMNS, QuoteRow } from "./quote-row";
+import { paywallFor } from "../paywall";
 
 export const metadata: Metadata = { title: "Landed cost · ClearDuty" };
 
@@ -21,6 +22,8 @@ export default async function LandedCostPage(
   const ctx = await getWorkspaceContext();
   if (!ctx) redirect("/sign-in?next=/app/landed-cost");
   if (!ctx.workspace) redirect("/app");
+  const blocked = await paywallFor(ctx.workspace);
+  if (blocked) return blocked;
   const supabase = await createClient();
   if (!supabase) throw new Error("Supabase is not configured");
 

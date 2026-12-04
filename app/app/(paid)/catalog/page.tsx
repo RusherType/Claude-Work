@@ -19,6 +19,7 @@ import { field, primary, secondary } from "@/lib/ui/styles";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { OverLimitNotice } from "../../_billing/over-limit-notice";
 import { CatalogTable, type CatalogRow } from "./catalog-table";
+import { paywallFor } from "../paywall";
 
 export const metadata: Metadata = { title: "Catalog · ClearDuty" };
 
@@ -28,6 +29,8 @@ export default async function CatalogPage(props: PageProps<"/app/catalog">) {
   const ctx = await getWorkspaceContext();
   if (!ctx) redirect("/sign-in?next=/app/catalog");
   if (!ctx.workspace) redirect("/app");
+  const blocked = await paywallFor(ctx.workspace);
+  if (blocked) return blocked;
   const { workspace } = ctx;
   const listing = parseListing(await props.searchParams);
   const supabase = await createClient();

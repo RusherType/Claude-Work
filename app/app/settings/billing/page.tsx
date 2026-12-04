@@ -6,6 +6,7 @@ import {
   hasLiveSubscription,
   PAID_PLANS,
   PLAN_FEATURES,
+  NO_TRIAL,
   statusWords,
   type PaidPlan,
 } from "@/lib/billing/plans";
@@ -105,11 +106,13 @@ export default async function BillingPage(
           <span className="font-medium">{current?.name ?? s.plan}</span> ·{" "}
           {statusWords(s.status)}
         </p>
-        {onTrial && s.trial_ends_at && (
+        {onTrial && (
           <p data-testid="trial-left">
-            {trialLeft > 0
-              ? `${trialLeft} ${trialLeft === 1 ? "day" : "days"} left in your free trial (ends ${day(s.trial_ends_at)}).`
-              : `Your free trial ended on ${day(s.trial_ends_at)}. Choose a plan to keep classifying.`}
+            {!s.trial_ends_at
+              ? `${NO_TRIAL} Choose a plan to start.`
+              : trialLeft > 0
+                ? `${trialLeft} ${trialLeft === 1 ? "day" : "days"} left in your free trial (ends ${day(s.trial_ends_at)}).`
+                : `Your free trial ended on ${day(s.trial_ends_at)}. Choose a plan to keep classifying.`}
           </p>
         )}
         {!onTrial && live && cancelsOn && <p>Cancels on {day(cancelsOn)}.</p>}

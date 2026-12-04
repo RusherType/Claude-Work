@@ -10,6 +10,7 @@ import { createClient } from "@/lib/supabase/server";
 import { secondary } from "@/lib/ui/styles";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { QUOTE_ROW_COLUMNS, QuoteRow } from "../quote-row";
+import { paywallFor } from "../../paywall";
 
 export const metadata: Metadata = { title: "Saved quotes · ClearDuty" };
 
@@ -21,6 +22,8 @@ export default async function QuotesPage(
   const ctx = await getWorkspaceContext();
   if (!ctx) redirect("/sign-in?next=/app/landed-cost/quotes");
   if (!ctx.workspace) redirect("/app");
+  const blocked = await paywallFor(ctx.workspace);
+  if (blocked) return blocked;
   const supabase = await createClient();
   if (!supabase) throw new Error("Supabase is not configured");
   const page = parseQuotePage((await props.searchParams).page);

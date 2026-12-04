@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   getWorkspaceContext: vi.fn(),
   rpc: vi.fn(),
   search: vi.fn(),
+  planInForce: vi.fn(),
   redirect: vi.fn((to: string) => {
     throw new Error(`REDIRECT ${to}`);
   }),
@@ -38,10 +39,11 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
+vi.mock("@/lib/billing/access", () => ({ planInForce: mocks.planInForce }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-const { saveQuote, searchProducts } = await import("./actions");
+const { calculateQuote, saveQuote, searchProducts } = await import("./actions");
 
 const input = {
   lines: [{ productId: P1, quantity: 100, unitValue: "4.20" }],
@@ -117,6 +119,7 @@ const session = (role: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.planInForce.mockResolvedValue(true);
   session("member");
   mocks.rpc.mockResolvedValue({ data: "new-quote-id", error: null });
 });
@@ -240,5 +243,23 @@ describe("searchProducts", () => {
       message: "Your session has ended. Sign in again.",
     });
     expect(await searchProducts("x".repeat(101))).toMatchObject({ ok: false });
+  });
+});
+
+describe("once the plan has ended (CD-091)", () => {
+  it("neither searches nor prices: the calculator is a paid feature", async () => {
+    mocks.planInForce.mockResolvedValue(false);
+    expect(await searchProducts("tee")).toEqual({
+      ok: false,
+      message: expect.stringMatching(/plan has ended/),
+    });
+    const f = new FormData();
+    f.set("payload", JSON.stringify(input));
+    expect(await calculateQuote({ status: "idle" }, f)).toEqual({
+      status: "error",
+      message: expect.stringMatching(/plan has ended/),
+    });
+    expect(mocks.search).not.toHaveBeenCalled();
+    expect(mocks.computeQuote).not.toHaveBeenCalled();
   });
 });

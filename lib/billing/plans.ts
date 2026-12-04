@@ -66,16 +66,21 @@ export function carriedTrialEnd(
     : undefined;
 }
 
+/** CD-091: a person's later workspaces start without a free trial. */
+export const NO_TRIAL =
+  "This workspace has no free trial: each person gets one, and yours went to the first workspace you created.";
+
 /** CD-091: why a workspace's plan is no longer in force, for the paywall. */
 export function planEndedReason(s: {
   plan: string;
   status: string;
   trialEndsAt: string | null;
 }): string {
+  if (s.plan === "none") return "This workspace has no plan yet.";
   if (s.plan === "trial")
     return s.trialEndsAt
       ? `Your free trial ended on ${s.trialEndsAt.slice(0, 10)}.`
-      : "This workspace has no free trial.";
+      : NO_TRIAL;
   switch (s.status) {
     case "unpaid":
       return "Your plan is on hold because payments didn't go through.";
@@ -94,5 +99,6 @@ export function planEndedReason(s: {
 export function overLimitText(overLimit: number, skuLimit: number): string {
   const n = overLimit.toLocaleString("en-US");
   const products = overLimit === 1 ? `${n} product is` : `${n} products are`;
-  return `${products} over your plan's limit of ${skuLimit.toLocaleString("en-US")} SKUs. They stay queued and won't be classified until you choose a bigger plan. Nothing is deleted.`;
+  const they = overLimit === 1 ? "It" : "They";
+  return `${products} over your plan's limit of ${skuLimit.toLocaleString("en-US")} SKUs. ${they} won't be classified until the plan allows more SKUs. Nothing is deleted.`;
 }

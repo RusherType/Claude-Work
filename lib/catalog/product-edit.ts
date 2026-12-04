@@ -7,6 +7,7 @@ import {
   VALUE_CURRENCY_ISSUE,
   valueHasCurrency,
 } from "./schema";
+import { isPlanEnded, PLAN_ENDED_MESSAGE } from "@/lib/billing/plan-ended";
 
 export const productEditSchema = z
   .strictObject({ ...productFields, facts: factsSchema })
@@ -131,4 +132,15 @@ export function changedColumns(
     out.facts = edit.facts;
   }
   return out;
+}
+
+/** What to tell the person when the database refuses a product edit. */
+export function productSaveMessage(error: {
+  code?: string;
+  message?: string;
+}): string {
+  if (isPlanEnded(error)) return PLAN_ENDED_MESSAGE;
+  if (error.code === "23514")
+    return "The catalog refused a value. Check the highlighted rules and try again.";
+  return "Couldn't save because of a problem on our side. Try again.";
 }

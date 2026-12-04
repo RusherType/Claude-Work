@@ -59,6 +59,9 @@ async function as<T>(uid: string | "service", fn: () => Promise<T>) {
   }
 }
 
+/** One statement as `uid` (or the service role); returns its rows or its error. */
+const write = (uid: string | "service", sql: string, params: unknown[] = []) =>
+  as(uid, () => try_(sql, params));
 const setPlan = (sql: string, params: unknown[] = []) =>
   db.query(
     `update subscriptions set ${sql} where workspace_id = '${ws}'`,
@@ -66,7 +69,10 @@ const setPlan = (sql: string, params: unknown[] = []) =>
   );
 const endTrial = () => setPlan("trial_ends_at = now() - interval '1 day'");
 
-async function overLimit(uid: string | "service", ids = Object.values(p)) {
+async function overLimit(
+  uid: string | "service",
+  ids: string[] = Object.values(p),
+) {
   return as(uid, async () =>
     (
       await db.query("select id from over_limit_products($1, $2::uuid[])", [
@@ -239,11 +245,6 @@ describeDb("limits and paywall (live database)", () => {
   });
 
   describe("the paywall", () => {
-    const write = (
-      uid: string | "service",
-      sql: string,
-      params: unknown[] = [],
-    ) => as(uid, () => try_(sql, params));
     const newProduct = (uid: string | "service") =>
       write(
         uid,
@@ -322,17 +323,18 @@ describeDb("limits and paywall (live database)", () => {
     it("guards every working table", () =>
       scenario(async () => {
         const { rows } = await db.query(
-          `select c.relname as t, t.tgtype from pg_trigger t
-           join pg_class c on c.oid = t.tgrelid
-           join pg_proc f on f.oid = t.tgfoid
+          `select regexp_replace(pg_get_triggerdef(t.oid), '^CREATE TRIGGER \\S+ ', '') as def
+           from pg_trigger t join pg_proc f on f.oid = t.tgfoid
            where f.proname = 'require_plan' and not t.tgisinternal order by 1`,
         );
-        expect(rows.map((r) => r.t)).toEqual([
-          "agent_questions",
-          "classifications",
-          "documents",
-          "products",
-          "quotes",
+        // Which writes each table's guard sees (decisions, answers, quotes and documents are
+        // also refused through their functions: tests/db/review.test.ts and quotes.test.ts).
+        expect(rows.map((r) => r.def)).toEqual([
+          "BEFORE INSERT ON public.documents FOR EACH ROW EXECUTE FUNCTION require_plan()",
+          "BEFORE INSERT ON public.quotes FOR EACH ROW EXECUTE FUNCTION require_plan()",
+          "BEFORE INSERT OR UPDATE ON public.classifications FOR EACH ROW EXECUTE FUNCTION require_plan()",
+          "BEFORE INSERT OR UPDATE ON public.products FOR EACH ROW EXECUTE FUNCTION require_plan()",
+          "BEFORE UPDATE ON public.agent_questions FOR EACH ROW EXECUTE FUNCTION require_plan()",
         ]);
         // Nobody calls the checks directly: they would tell anyone whether a workspace pays.
         const { rows: grants } = await db.query(
@@ -340,6 +342,160 @@ describeDb("limits and paywall (live database)", () => {
                   has_function_privilege('authenticated', 'public.require_plan()', 'execute') as trigger`,
         );
         expect(grants[0]).toEqual({ access: false, trigger: false });
+      }));
+  });
+
+  describe("what members can't change", () => {
+    it("keeps the order the limit counts in out of a member's hands", () =>
+      scenario(async () => {
+        await setPlan("sku_limit = 2");
+        const before = await overLimit(user.owner);
+        // Back-dating a product, or moving it in from another workspace, changes nothing.
+        expect(
+          (
+            await write(
+              user.owner,
+              "update products set created_at = '2000-01-01', title = 'Back-dated' where id = $1",
+              [p.p4],
+            )
+          ).error,
+        ).toBeUndefined();
+        for (const sql of [
+          "update products set id = gen_random_uuid() where id = $1",
+          `update products set workspace_id = '${other}' where id = $1`,
+        ])
+          expect((await write(user.owner, sql, [p.p3])).error?.code, sql).toBe(
+            "42501",
+          );
+        const added = await write(
+          user.owner,
+          "insert into products (workspace_id, title, created_at) values ($1, 'Early', '1999-01-01') returning id",
+          [ws],
+        );
+        expect(added.error).toBeUndefined();
+        const early = added.rows[0].id as string;
+        const { rows } = await db.query(
+          "select id, title, created_at > now() - interval '1 minute' as now from products where id = any($1)",
+          [[p.p4, early]],
+        );
+        expect(rows.find((r) => r.id === p.p4)).toMatchObject({
+          title: "Back-dated",
+          now: false,
+        });
+        expect(rows.find((r) => r.id === early)).toMatchObject({ now: true });
+        expect(await overLimit(user.owner)).toEqual(before);
+        expect(await overLimit(user.owner, [early])).toEqual([early]);
+        // Server code (store sync) may keep the store's own dates.
+        await as("service", () =>
+          db.query(
+            "update products set created_at = '2026-10-01' where id = $1",
+            [p.p4],
+          ),
+        );
+        expect(await overLimit(user.owner, [p.p4])).toEqual([]);
+      }));
+
+    it("tells an outsider nothing about another workspace's plan", () =>
+      scenario(async () => {
+        const insert = () =>
+          write(
+            user.outsider,
+            "insert into products (workspace_id, title) values ($1, 'Probe')",
+            [ws],
+          );
+        const paying = await insert();
+        await endTrial();
+        const ended = await insert();
+        expect([paying.error?.code, ended.error?.code]).toEqual([
+          "42501",
+          "42501",
+        ]);
+        expect(paying.error?.message).toBe(ended.error?.message);
+      }));
+
+    it("lets a store link be removed after the plan ended, but no edit with it", () =>
+      scenario(async () => {
+        const integration = randomUUID();
+        await db.query(
+          "insert into integrations (id, workspace_id, provider) values ($1, $2, 'csv')",
+          [integration, ws],
+        );
+        await db.query(
+          "update products set integration_id = $1 where id = any($2)",
+          [integration, [p.p1, p.p2]],
+        );
+        await endTrial();
+        expect(
+          (
+            await write(
+              user.owner,
+              "update products set integration_id = null where id = $1",
+              [p.p1],
+            )
+          ).error,
+        ).toBeUndefined();
+        expect(
+          (
+            await write(
+              user.owner,
+              "update products set integration_id = null, title = 'Sneaky' where id = $1",
+              [p.p2],
+            )
+          ).error?.code,
+        ).toBe("CD402");
+      }));
+
+    it("caps every workspace at 50,000 products, whoever adds them", () =>
+      scenario(async () => {
+        await db.query(
+          "insert into products (workspace_id, title) select $1, 'x' || g from generate_series(1, 49996) g",
+          [ws],
+        );
+        expect(
+          (
+            await write(
+              "service",
+              "insert into products (workspace_id, title) values ($1, 'One more')",
+              [ws],
+            )
+          ).error?.message,
+        ).toBe("too_many_products");
+        // Counted from the database itself, without a check per row (still quick at the ceiling).
+        const started = Date.now();
+        const billing = await as(
+          user.owner,
+          async () =>
+            (await db.query("select skus from workspace_billing($1)", [ws]))
+              .rows,
+        );
+        expect(billing).toEqual([{ skus: "50000" }]);
+        expect(Date.now() - started).toBeLessThan(2000);
+      }));
+  });
+
+  describe("AI runs", () => {
+    const run = (product: string) =>
+      as("service", () =>
+        try_(
+          "insert into agent_runs (workspace_id, product_id, model, prompt_version) values ($1, $2, 'm', 'p@1')",
+          [ws, product],
+        ),
+      );
+
+    it("start only on products within the limit, while the plan is in force", () =>
+      scenario(async () => {
+        await setPlan("sku_limit = 2");
+        expect((await run(p.p1)).error).toBeUndefined();
+        const over = await run(p.p4);
+        expect(over.error).toMatchObject({
+          code: "CD402",
+          message: "over_limit",
+        });
+        await endTrial();
+        expect((await run(p.p1)).error).toMatchObject({
+          code: "CD402",
+          message: "plan_ended",
+        });
       }));
   });
 
@@ -352,6 +508,13 @@ describeDb("limits and paywall (live database)", () => {
         );
         return rows[0].id as string;
       });
+    const trialEnd = async (id: string) =>
+      (
+        await db.query(
+          "select trial_ends_at from subscriptions where workspace_id = $1",
+          [id],
+        )
+      ).rows[0].trial_ends_at as Date | null;
     const trialDays = async (id: string) => {
       const { rows } = await db.query(
         "select extract(epoch from trial_ends_at - now()) / 86400 as days from subscriptions where workspace_id = $1",
@@ -365,7 +528,7 @@ describeDb("limits and paywall (live database)", () => {
         const first = await create("First");
         expect(await trialDays(first)).toBeGreaterThan(13.9);
         const second = await create("Second");
-        expect(await trialDays(second)).toBeLessThanOrEqual(0);
+        expect(await trialEnd(second)).toBeNull();
         // Deleting the account and signing up again with the same email doesn't reset it.
         await db.query("delete from workspaces where id = any($1)", [
           [first, second],
@@ -375,7 +538,7 @@ describeDb("limits and paywall (live database)", () => {
           "insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())",
           [user.creator, `CREATOR-${ws.slice(0, 8)}@test.local`],
         );
-        expect(await trialDays(await create("Again"))).toBeLessThanOrEqual(0);
+        expect(await trialEnd(await create("Again"))).toBeNull();
         // Server code creating a workspace (no person) still starts it on the trial.
         const server = randomUUID();
         await db.query(
@@ -383,6 +546,48 @@ describeDb("limits and paywall (live database)", () => {
           [server],
         );
         expect(await trialDays(server)).toBeGreaterThan(13.9);
+      }));
+
+    it("treats a person's other spellings of the same address as the same person", () =>
+      scenario(async () => {
+        const key = async (email: string) =>
+          (
+            await db.query("select encode(trial_email_key($1), 'hex') as k", [
+              email,
+            ])
+          ).rows[0].k as string | null;
+        const jo = await key("jodoe@gmail.com");
+        for (const same of [
+          "Jo.Doe@gmail.com",
+          "jodoe+shop@gmail.com",
+          " JODOE@googlemail.com ",
+        ])
+          expect(await key(same), same).toBe(jo);
+        expect(await key("jo.doe@example.com")).toBe(
+          await key("jo.doe+x@example.com"),
+        );
+        // Dots only count as nothing at Gmail.
+        expect(await key("jo.doe@example.com")).not.toBe(
+          await key("jodoe@example.com"),
+        );
+        expect(await key("not-an-email")).toBeNull();
+      }));
+
+    it("keeps the trial used when the person changes their email, and gives none without one", () =>
+      scenario(async () => {
+        const first = await create("First");
+        expect(await trialDays(first)).toBeGreaterThan(13.9);
+        await db.query("update auth.users set email = $1 where id = $2", [
+          `fresh-${ws.slice(0, 8)}@test.local`,
+          user.creator,
+        ]);
+        const after = await create("After the change");
+        expect(await trialEnd(after)).toBeNull();
+        // Signed in without an email (phone or SSO sign-in, later): no trial either.
+        await db.query("update auth.users set email = null where id = $1", [
+          user.creator,
+        ]);
+        expect(await trialEnd(await create("No email"))).toBeNull();
       }));
 
     it("keeps who had a trial out of every client's reach", () =>

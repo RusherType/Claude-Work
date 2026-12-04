@@ -5,6 +5,7 @@ import {
   editErrors,
   formToProductEdit,
   productEditSchema,
+  productSaveMessage,
 } from "./product-edit";
 
 const form = (entries: Record<string, string>) => {
@@ -269,5 +270,17 @@ describe("readFacts trims like the edit schema", () => {
       ),
     );
     expect(changedColumns(edit, stored)).toEqual({});
+  });
+});
+
+describe("productSaveMessage", () => {
+  it("says why the database refused the edit", () => {
+    expect(
+      productSaveMessage({ code: "CD402", message: "plan_ended" }),
+    ).toMatch(/plan has ended/);
+    expect(productSaveMessage({ code: "23514" })).toMatch(/refused a value/);
+    expect(productSaveMessage({ code: "XX000" })).toMatch(
+      /problem on our side/,
+    );
   });
 });

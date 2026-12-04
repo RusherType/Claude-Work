@@ -3,6 +3,7 @@ import {
   carriedTrialEnd,
   daysLeft,
   hasLiveSubscription,
+  NO_TRIAL,
   overLimitText,
   planEndedReason,
   statusWords,
@@ -72,8 +73,12 @@ describe("limits and paywall wording (CD-091)", () => {
     expect(reason("trial", "trialing", "2026-11-30T09:00:00.000Z")).toBe(
       "Your free trial ended on 2026-11-30.",
     );
-    expect(reason("trial", "trialing", null)).toBe(
-      "This workspace has no free trial.",
+    // A person's later workspaces start without one (not "ended today").
+    expect(reason("trial", "trialing", null)).toBe(NO_TRIAL);
+    expect(NO_TRIAL).toMatch(/each person gets one/);
+    // No subscription row at all.
+    expect(reason("none", "none", null)).toBe(
+      "This workspace has no plan yet.",
     );
     expect(reason("growth", "unpaid", null)).toMatch(
       /payments didn't go through/,
@@ -90,10 +95,10 @@ describe("limits and paywall wording (CD-091)", () => {
 
   it("counts the products over the limit, and says nothing is deleted", () => {
     expect(overLimitText(1, 100)).toBe(
-      "1 product is over your plan's limit of 100 SKUs. They stay queued and won't be classified until you choose a bigger plan. Nothing is deleted.",
+      "1 product is over your plan's limit of 100 SKUs. It won't be classified until the plan allows more SKUs. Nothing is deleted.",
     );
-    expect(overLimitText(1200, 1000)).toMatch(
-      /^1,200 products are over your plan's limit of 1,000 SKUs\./,
+    expect(overLimitText(1200, 1000)).toBe(
+      "1,200 products are over your plan's limit of 1,000 SKUs. They won't be classified until the plan allows more SKUs. Nothing is deleted.",
     );
   });
 

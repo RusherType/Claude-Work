@@ -1,11 +1,13 @@
 import "server-only";
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 
 /**
- * CD-091: the workspace's billing state as the app shows it, read with the member's own rights
- * (`workspace_billing`, 0010_limits.sql): whether the plan is in force, and its products against
- * the plan's SKU limit. Null when it can't be read; pages then show their content (the database
- * still refuses changes once a plan has ended).
+ * CD-091: the workspace's billing state as the app shows it (`workspace_billing`, members only,
+ * 0010_limits.sql): whether the plan is in force, and its products against the plan's SKU limit.
+ * A workspace without a subscription row has no plan in force. Null only when it can't be read
+ * (pages then show their content; the database still refuses changes once a plan has ended).
+ * Read once per request.
  */
 export type Billing = {
   hasAccess: boolean;
@@ -17,13 +19,25 @@ export type Billing = {
   overLimit: number;
 };
 
-export async function getBilling(workspaceId: string): Promise<Billing | null> {
+export const getBilling = cache(async function getBilling(
+  workspaceId: string,
+): Promise<Billing | null> {
   const supabase = await createClient();
   if (!supabase) return null;
   const { data, error } = await supabase
     .rpc("workspace_billing", { p_workspace: workspaceId })
     .maybeSingle();
-  if (error || !data) return null;
+  if (error) return null;
+  if (!data)
+    return {
+      hasAccess: false,
+      plan: "none",
+      status: "none",
+      trialEndsAt: null,
+      skuLimit: 0,
+      skus: 0,
+      overLimit: 0,
+    };
   return {
     hasAccess: data.has_access,
     plan: data.plan,
@@ -33,6 +47,12 @@ export async function getBilling(workspaceId: string): Promise<Billing | null> {
     skus: Number(data.skus),
     overLimit: Number(data.over_limit),
   };
+});
+
+/** Whether the workspace may use the paid features now (server actions ask before working). */
+export async function planInForce(workspaceId: string): Promise<boolean> {
+  const billing = await getBilling(workspaceId);
+  return billing === null || billing.hasAccess;
 }
 
 /** Of these products (a page of them), the ids beyond the plan's SKU limit. */

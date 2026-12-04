@@ -953,4 +953,44 @@ describeDb("review queue and decisions (live database)", () => {
       expect(status.rows[0].status).toBe("queued");
     });
   });
+
+  describe("once the workspace's plan has ended (CD-091)", () => {
+    it("refuses to confirm, override or answer, through each function", () =>
+      scenario(async () => {
+        await seedTariff();
+        const suggested = await seedProduct(ws, { status: "suggested" });
+        const asking = await seedProduct(ws, {
+          status: "needs_answer",
+          code: null,
+        });
+        const question = randomUUID();
+        await db.query(
+          `insert into agent_questions (id, workspace_id, product_id, question)
+           values ($1, $2, $3, 'Knitted or woven?')`,
+          [question, ws, asking.product],
+        );
+        await db.query(
+          "update subscriptions set trial_ends_at = now() - interval '1 day' where workspace_id = $1",
+          [ws],
+        );
+        await as(user.member, async () => {
+          const refused = [
+            await confirm(suggested.classification, suggested.hash),
+            await override(
+              suggested.product,
+              suggested.classification,
+              TEE_OTHER,
+              "Other T-shirts fit better",
+              suggested.hash,
+            ),
+            await attempt("select answer_agent_question($1, $2)", [
+              question,
+              "Knitted",
+            ]),
+          ];
+          for (const r of refused)
+            expect(r).toMatchObject({ code: "CD402", message: "plan_ended" });
+        });
+      }));
+  });
 });

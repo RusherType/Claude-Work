@@ -85,6 +85,7 @@ export default function PrivacyPage() {
             "Workspace and catalog data: while the workspace exists, then deleted within 30 days of its deletion.",
             "Order data from connected stores: 90 days.",
             "Audit records of classification decisions: as long as the workspace exists, because they are your evidence of reasonable care.",
+            "Whether an email address has had a free trial: a one-way fingerprint of it (not the address), for 12 months, even after the account is deleted, so each person gets one trial. [Attorney to confirm.]",
             "Backups: [backup retention period].",
             "Billing records: as long as tax law requires.",
           ]}

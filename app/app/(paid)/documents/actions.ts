@@ -14,6 +14,8 @@ import { documentFailure } from "@/lib/documents/errors";
 import { FIELD_MESSAGES, invoiceInputSchema } from "@/lib/documents/schema";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace";
+import { planInForce } from "@/lib/billing/access";
+import { PLAN_ENDED_MESSAGE } from "@/lib/billing/plan-ended";
 
 // CD-070/071: create, search for and delete documents. The database builds each document from
 // confirmed data (0008_documents.sql); from the browser come only what a person types on an
@@ -66,6 +68,8 @@ export async function searchInvoiceProducts(
   if (!q.success) return { ok: false, message: QUERY_TOO_LONG };
   const s = await session();
   if (!s) return { ok: false, message: ENDED };
+  if (!(await planInForce(s.workspace.id)))
+    return { ok: false, message: PLAN_ENDED_MESSAGE };
   return searchCatalog(s.supabase, s.workspace.id, q.data);
 }
 

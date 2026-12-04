@@ -11,6 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 import { primary, secondary } from "@/lib/ui/styles";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { CreateSheet } from "./create-sheet";
+import { paywallFor } from "../paywall";
 
 export const metadata: Metadata = { title: "Documents · ClearDuty" };
 
@@ -24,6 +25,8 @@ export default async function DocumentsPage(
   const ctx = await getWorkspaceContext();
   if (!ctx) redirect("/sign-in?next=/app/documents");
   if (!ctx.workspace) redirect("/app");
+  const blocked = await paywallFor(ctx.workspace);
+  if (blocked) return blocked;
   const supabase = await createClient();
   if (!supabase) throw new Error("Supabase is not configured");
   const params = await props.searchParams;

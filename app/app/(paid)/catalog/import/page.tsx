@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ImportWizard } from "./import-wizard";
+import { paywallFor } from "../../paywall";
 
 export const metadata: Metadata = { title: "Import products · ClearDuty" };
 
@@ -10,6 +11,8 @@ export default async function ImportPage() {
   const ctx = await getWorkspaceContext();
   if (!ctx) redirect("/sign-in?next=/app/catalog/import");
   if (!ctx.workspace) redirect("/app");
+  const blocked = await paywallFor(ctx.workspace);
+  if (blocked) return blocked;
   const { workspace } = ctx;
   const canImport = workspace.role !== "viewer";
 
