@@ -874,3 +874,22 @@ for changes (one Medium, the same finding as the audit's first Low). All fixed:
   database, or ask and the changes ship as `0010` instead.
 - Mutation checks (each caught): ids back in the audit row, the customer id in the link audit,
   no owner check, ids not recorded on the event, no stale check.
+
+**CD-101 (legal pages), drafted; not ticked.** Its acceptance needs a US trade attorney's review,
+which only the owner can arrange. Built:
+- `/legal` with terms, privacy policy, data processing agreement, subprocessors and "not a
+  customs broker" (`app/legal/`): public pages, a DRAFT banner and `noindex` on all of them,
+  the blanks the owner must fill left visible in [brackets] (`BLANK` in `app/legal/pages.ts`),
+  and sections only an attorney should write (disclaimer, liability, disputes, transfers)
+  marked "[Attorney to draft]".
+- The content follows the docs: own-account decision support, suggestions until confirmed,
+  no guaranteed codes, the importer's reasonable care (19 U.S.C. 1484), customs business needs
+  a licensed broker (19 CFR Part 111), rulings (19 CFR Part 177); no training on customer data;
+  order data kept 90 days; export and deletion within 30 days; breach notice within 72 hours;
+  the security summary from `docs/03-security.md`.
+- Subprocessors are data (`app/legal/subprocessors/list.ts`), and a unit test keeps them equal
+  to the list in `docs/03-security.md`. Upstash and Cloudflare Turnstile (CD-104) and the
+  partner broker (CD-080) must be added when they are used.
+- The landing page's footer links every legal page. Playwright: every page is reachable from
+  the legal navigation, shows the DRAFT note, is `noindex` and fits a phone screen.
+- Owner list in `docs/owner-checklist.md` → Legal.

@@ -53,6 +53,7 @@ A calm, dense, trustworthy operations tool: every code shows its evidence one cl
 | 10 | Documents | Commercial invoice or classification sheet; history | Generate PDF |
 | 11 | Settings | Workspace, team, integrations, notifications, billing, export and delete | Save |
 | 12 | Admin (you) | Tariff measures, fee tables, HTS imports, agent run explorer | Publish measure |
+| 13 | Legal (`/legal/*`, public) | Terms, privacy policy, DPA, subprocessors, "not a customs broker"; linked from the landing footer. A DRAFT banner and `noindex` until the attorney signs off | — |
 
 ## Key components
 

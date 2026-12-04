@@ -135,9 +135,16 @@ session" prompt from `docs/10-master-prompt.md`.
   - Cloud env and Vercel: `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`.
 - [ ] **Broker partner** (CD-080): their name, price per SKU, and how they want to receive
       requests and return results. Until then Claude builds the flow with a placeholder broker.
-- [ ] **Legal** (CD-101): Claude drafts terms, privacy policy, DPA, subprocessor list and the
-      "not a customs broker" disclaimer, all marked **DRAFT**. A US trade attorney must review
-      them before launch.
+- [ ] **Legal** (CD-101): drafts are at `/legal` (terms, privacy policy, DPA, subprocessors,
+      "not a customs broker"), each marked **DRAFT** and kept out of search engines. Before launch:
+  - fill the bracketed blanks: company legal name, registered address, contact email,
+    governing state, the date, the partner broker's name, the notice period (30 days drafted),
+    the backup retention period, and each subprocessor's data region;
+  - confirm each AI provider's terms don't allow training on your data (Anthropic, Voyage AI),
+    and whether your analytics need a cookie consent banner;
+  - have a US trade attorney review all five, write the disclaimer, liability and dispute
+    sections, and confirm the refund policy and the EU/UK transfer clauses;
+  - then tell Claude to remove the DRAFT banner and `noindex` (`app/legal/layout.tsx`).
 
 ## 6. Phase 6: launch
 
