@@ -37,7 +37,7 @@ describe("parseCsv", () => {
   });
 
   it("strips a byte-order mark", () => {
-    expect(parseCsv("﻿sku,title\n")).toEqual([["sku", "title"]]);
+    expect(parseCsv("\uFEFFsku,title\n")).toEqual([["sku", "title"]]);
   });
 
   it("keeps a quote inside an unquoted cell as text", () => {

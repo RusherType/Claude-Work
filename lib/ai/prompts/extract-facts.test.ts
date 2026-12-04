@@ -123,6 +123,10 @@ describe("photoUrls", () => {
             "https://user:pass@cdn.example/a.jpg",
             "https://\nevil.example/a.jpg",
             "https://cdn.example/a b.jpg",
+            // Malformed: dropped, never thrown (one bad photo must not fail the run).
+            "https://[",
+            "https://",
+            "https://%zz",
             "https://cdn.example/2.jpg",
             "https://cdn.example/3.jpg",
             "https://cdn.example/4.jpg",

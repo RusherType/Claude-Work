@@ -79,10 +79,21 @@ export const MAX_RAW_CHARS = 8000;
 const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
 // Invisible characters with no place in English facts: direction marks and overrides, zero-width
 // characters and the byte-order mark.
-const INVISIBLE = /[​-‏‪-‮⁠-⁩﻿]/g;
-// A link, a web address or an email: a classification fact or question never needs one, and the
-// questions will be shown to the seller (security audit L2).
-const CONTACT = /:\/\/|\bwww\.|[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
+const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+// A link, a web address (with or without "www."), an email or a phone number: a classification
+// fact or question never needs one, and the questions will be shown to the seller (security
+// audit L2). A domain needs a letters-only ending of two or more, so "37.5" and "e.g." pass.
+const CONTACT = new RegExp(
+  [
+    ":\\/\\/", // a link
+    "\\bwww\\.",
+    "[^\\s@]+@[^\\s@]+\\.[a-z]{2,}", // an email
+    "\\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9-]+)*\\.[a-z]{2,24}\\b", // shop.example
+    "\\+\\d[\\d\\s().-]{6,}\\d", // +1 555 0100
+    "\\(?\\b\\d{3}\\)?[\\s.-]\\d{3}[\\s.-]\\d{4}\\b", // (555) 123-4567
+  ].join("|"),
+  "i",
+);
 
 const clean = (s: string, max: number) => {
   const t = Array.from(

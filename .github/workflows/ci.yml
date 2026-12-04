@@ -49,6 +49,23 @@ jobs:
             --exclude-dir=.git --exclude-dir=docs || true)
           if [ -n "$pub" ]; then echo "::error::Public env var exposes a server secret:"; echo "$pub"; fail=1; fi
           exit $fail
+      - name: No hidden direction-changing characters in the code (Trojan Source)
+        # Raw bidirectional controls make code read differently than it runs; write them as \u escapes.
+        run: |
+          git ls-files -z | node -e '
+            const fs = require("fs");
+            const files = fs.readFileSync(0, "utf8").split("\0").filter(Boolean);
+            const bad = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
+            let found = 0;
+            for (const f of files) {
+              let text;
+              try { text = fs.readFileSync(f, "utf8"); } catch { continue; }
+              text.split("\n").forEach((line, i) => {
+                if (bad.test(line)) { console.log(`::error file=${f},line=${i + 1}::Hidden bidirectional character`); found++; }
+              });
+            }
+            process.exit(found ? 1 : 0);
+          '
       - name: Audit production dependencies
         run: pnpm audit --prod --audit-level high
       - name: Audit all dependencies (report only)

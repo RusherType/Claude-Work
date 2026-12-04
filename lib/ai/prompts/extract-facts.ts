@@ -77,8 +77,9 @@ const photoUrl = z
   .url({ protocol: /^https$/ })
   .max(2000)
   .refine((u) => {
-    const parsed = new URL(u);
-    return !parsed.username && !parsed.password;
+    // Zod runs this even when the URL check above failed, so it must not throw.
+    const parsed = URL.parse(u);
+    return !!parsed && !parsed.username && !parsed.password;
   });
 // Checked on the string as given: URL parsing (and so Zod's check) quietly drops line breaks
 // and tabs.

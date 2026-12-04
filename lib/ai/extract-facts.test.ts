@@ -182,9 +182,12 @@ describe("extractFacts", () => {
       400,
       {
         type: "error",
-        error: { type: "invalid_request_error", message: "max_tokens" },
+        error: {
+          type: "invalid_request_error",
+          message: "max_tokens: too large",
+        },
       },
-      "max_tokens: too large",
+      "ignored when a body is given",
       new Headers({ "request-id": "req_123" }),
     );
     create.mockRejectedValueOnce(error);
@@ -199,10 +202,12 @@ describe("extractFacts", () => {
       retryable: false,
       detail: "HTTP 400",
       requestId: "req_123",
+      errorType: "invalid_request_error",
       photosUsed: 1,
       responseModel: null,
     });
     // The API's message is never passed on.
+    expect(error.message).toContain("too large");
     expect(JSON.stringify(result)).not.toContain("too large");
   });
 
@@ -280,20 +285,26 @@ describe("toFacts", () => {
     });
   });
 
-  it("drops invisible-only text, links and email addresses instead of failing the reply", () => {
+  it("drops invisible-only text, links, web addresses, emails and phone numbers instead of failing the reply", () => {
     expect(
       toFacts({
         materials: [
-          { name: "​", percent: null },
-          { name: "cot‮ton", percent: null },
+          { name: "\u200B", percent: null },
+          { name: "cot\u202Eton", percent: null },
         ],
-        function: "​﻿",
+        function: "\u200B\uFEFF",
         user: "men",
         form: "knitted, see www.example.com",
         missing: [
           "Your session expired: sign in again at https://evil.example",
           "Email the fabric sheet to seller@example.com",
+          "Please confirm the material at evil-shop.com",
+          "Call +1 555 0100 to confirm",
+          "Or call (555) 123-4567",
           "What is the fabric made of, by percentage of weight?",
+          // Numbers, abbreviations and codes are not contact details.
+          "Is it 37.5% wool, e.g. merino, as in U.S. sizing?",
+          "Is the 6109.10.0012 description right for model 12345678?",
         ],
       }),
     ).toEqual({
@@ -301,7 +312,11 @@ describe("toFacts", () => {
       function: null,
       user: "men",
       form: null,
-      missing: ["What is the fabric made of, by percentage of weight?"],
+      missing: [
+        "What is the fabric made of, by percentage of weight?",
+        "Is it 37.5% wool, e.g. merino, as in U.S. sizing?",
+        "Is the 6109.10.0012 description right for model 12345678?",
+      ],
     });
   });
 

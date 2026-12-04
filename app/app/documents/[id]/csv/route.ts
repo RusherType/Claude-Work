@@ -31,7 +31,7 @@ export async function GET(
     return new Response("Not found", { status: 404 });
 
   // A byte-order mark, so Excel reads the file as UTF-8.
-  return new Response(`﻿${classificationSheetCsv(doc.document.sheet)}`, {
+  return new Response(`\uFEFF${classificationSheetCsv(doc.document.sheet)}`, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${downloadName(doc.title, id, "csv")}"`,

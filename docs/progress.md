@@ -902,3 +902,16 @@ fails with the old order. Notes for later tickets:
 - Workspace deletion (Flow F step 4): `stripe_events` keeps a deleted workspace's Stripe ids
   (`workspace_id` is set null); decide how long to keep them within the 30-day commitment.
 - CD-091: repeated free trials; gate paid features on status. CD-104: billing rate limits.
+
+**CD-030 review round 2.** The re-review found two new Mediums from the fix round; fixed:
+- The photo filter threw on a malformed URL (Zod runs the credentials check even after the URL
+  check fails, and `new URL` throws): it now uses `URL.parse`. A test passes `https://[`,
+  `https://` and `https://%zz`; it fails with the old code.
+- Raw invisible and direction-changing characters in the source (Trojan Source) are written as
+  `\u` escapes, here and in the CSV code, and a CI step now rejects raw bidirectional controls
+  in any tracked file. (`0003_catalog.sql` keeps its raw zero-width characters: they are not
+  bidirectional, and an applied migration is not edited.)
+- Low: facts and questions with a bare web address (`shop.example`) or a phone number are also
+  dropped; numbers, abbreviations and codes ("37.5%", "e.g.", "U.S.", "6109.10.0012") are kept.
+- The test that the API's message is never passed on now puts the message where the SDK
+  reads it, and checks the error type.
