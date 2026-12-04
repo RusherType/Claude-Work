@@ -60,6 +60,7 @@ jobs:
             for (const f of files) {
               let text;
               try { text = fs.readFileSync(f, "utf8"); } catch { continue; }
+              if (text.includes("\0")) continue; // a binary file
               text.split("\n").forEach((line, i) => {
                 if (bad.test(line)) { console.log(`::error file=${f},line=${i + 1}::Hidden bidirectional character`); found++; }
               });
