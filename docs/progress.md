@@ -951,3 +951,30 @@ over-limit markers and notices, and the plan-ended message in every saving actio
   outside, so they open when the plan has ended.
 - Not done here, recorded for later: seats per plan (owner decision), and calling
   `classification_allowed` from the classification jobs (CD-032 onwards, which don't exist yet).
+
+**CD-080 (broker handoff), plan** (payments, a public token page and a migration: recorded here,
+not waiting). Until the owner names a partner (docs/owner-checklist.md), a placeholder partner
+is seeded as data; nothing about the partner is hard-coded.
+- **Data:** `broker_partners` (name, price in USD cents, active; contact email server-only);
+  `broker_orders` gains partner, requester, a status (`awaiting_payment` → `paid` → `completed`,
+  or `canceled`), the Checkout session, when it was paid, and a partner-link token stored only
+  as a SHA-256 hash with an expiry. Clients read their workspace's orders and write nothing.
+- **Ordering** (owner or admin, plan in force, docs/03 role table): a server action calls
+  `create_broker_order(product)`, which takes the price from the partner row and refuses a
+  second open order for the same product; then Stripe Checkout in payment mode for that amount,
+  on the workspace's one Stripe customer, with the order id in the metadata.
+- **Payment:** the Stripe webhook handles `checkout.session.completed` for broker orders: it
+  checks the session (paid, USD, the order's amount, the order's session id) and marks the order
+  paid through a service-role function, once per event.
+- **Partner link:** a platform admin (with two-factor) opens Admin → Broker orders and creates
+  the partner's link for a paid order; the token is shown once, and making a new one replaces
+  it. Emailing it automatically waits for Resend (CD-062).
+- **Partner page** `/broker/<token>` (no sign-in, `noindex`, no referrer): the product's
+  details, facts, photos and current suggestion; the partner enters the verified 10-digit code
+  and notes. A server action checks them with Zod and calls `complete_broker_order` with the
+  service role: the token must match a paid, unexpired order, and the code must be a line you
+  can file under in the tariff in force. The code becomes the product's current
+  `broker_verified` classification (source `broker`), the old one stays as history, and the
+  order is completed; the link then stops working. Every step is audited.
+- **Not in scope:** refunds and cancellation after payment (handled in Stripe by the owner for
+  now), automatic partner emails (CD-062).
