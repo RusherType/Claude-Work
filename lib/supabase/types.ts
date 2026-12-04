@@ -1654,6 +1654,7 @@ export type Database = {
         Returns: string;
       };
       can_decide: { Args: { p_workspace: string }; Returns: boolean };
+      can_read_limits: { Args: { p_workspace: string }; Returns: boolean };
       catalog_facets: {
         Args: { p_workspace_id: string };
         Returns: {
@@ -1846,6 +1847,7 @@ export type Database = {
       };
       show_limit: { Args: Record<PropertyKey, never>; Returns: number };
       show_trgm: { Args: { "": string }; Returns: string[] };
+      trial_email_key: { Args: { p_email: string }; Returns: string };
       workspace_billing: {
         Args: { p_workspace: string };
         Returns: {
