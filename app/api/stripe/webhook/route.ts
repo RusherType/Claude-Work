@@ -79,12 +79,13 @@ export async function POST(req: Request) {
     return Response.json({ received: true, outcome: "invalid" });
   }
 
+  // Taken before asking: Stripe reads the state after this moment, so a state stamped later
+  // than a change has seen it, and an older state never wins over a newer one (whereas a stamp
+  // taken after a slow answer could make a state read before a change look newer than it).
+  const fetchedAt = new Date();
   let subscription: Stripe.Subscription;
-  let fetchedAt: Date;
   try {
     subscription = await stripe.subscriptions.retrieve(read.subscriptionId);
-    // When Stripe answered: two events handled at once apply in the order their states were read.
-    fetchedAt = new Date();
   } catch (e) {
     if (
       e instanceof Stripe.errors.StripeInvalidRequestError &&

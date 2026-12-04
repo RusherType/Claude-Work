@@ -2,7 +2,7 @@
  * CD-090: what a verified Stripe event means for a workspace's subscription. The route has
  * already checked the signature. The event itself is used only to find which subscription
  * changed (and as the idempotency key); the state applied is the subscription as the route
- * fetches it from Stripe at that moment, ordered by when it was fetched, so events delivered
+ * fetches it from Stripe at that moment, ordered by when it was asked for, so events delivered
  * late, out of order or handled at the same time can't leave an old state behind. The shape is
  * the SDK's pinned API version whatever the endpoint's.
  */

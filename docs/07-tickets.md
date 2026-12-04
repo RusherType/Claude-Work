@@ -41,7 +41,7 @@
 | [x] | CD-070 | Documents | Commercial invoice | PDF with shipper, consignee, lines, HTS, origin, value, incoterm; confirmed SKUs only | P0 | 1.5 | CD-041 |
 | [x] | CD-071 | Documents | Classification sheet | PDF and CSV: SKU, code, description, origin, value, status, confirmed by/date | P0 | 1 | CD-041 |
 | [ ] | CD-080 | Broker | Broker handoff | Order verified code, Stripe payment, partner secure link, result → `broker_verified` | P0 | 2 | CD-090 |
-| [ ] | CD-090 | Billing | Stripe subscriptions | Plans, 14-day trial, Checkout, Portal, webhooks update `subscriptions` | P0 | 2 | CD-004 |
+| [x] | CD-090 | Billing | Stripe subscriptions | Plans, 14-day trial, Checkout, Portal, webhooks update `subscriptions` | P0 | 2 | CD-004 |
 | [ ] | CD-091 | Billing | Limits and paywall | SKU limit enforced; over-limit stays Queued; trial-end paywall | P0 | 1 | CD-090 |
 | [ ] | CD-100 | Launch | Landing page and demo | Marketing page; demo classifies one pasted product, 3 per IP per day | P0 | 2 | CD-032 |
 | [ ] | CD-101 | Launch | Legal pages | Terms, privacy, DPA, subprocessors, "not a customs broker" disclaimer, attorney-reviewed | P0 | 1 | — |

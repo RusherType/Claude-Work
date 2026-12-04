@@ -893,3 +893,12 @@ which only the owner can arrange. Built:
 - The landing page's footer links every legal page. Playwright: every page is reachable from
   the legal navigation, shows the DRAFT note, is `noindex` and fits a phone screen.
 - Owner list in `docs/owner-checklist.md` → Legal.
+
+**CD-090 done.** Round 3: the reviewer APPROVED and the security audit PASSED. One last Low from
+the audit was fixed before ticking: the fetch time is now taken just before asking Stripe, not
+after the answer (a slow answer could otherwise make a state read before a cancellation look
+newer than the cancellation's own fetch, leaving the workspace on a paid plan). The route test
+fails with the old order. Notes for later tickets:
+- Workspace deletion (Flow F step 4): `stripe_events` keeps a deleted workspace's Stripe ids
+  (`workspace_id` is set null); decide how long to keep them within the 30-day commitment.
+- CD-091: repeated free trials; gate paid features on status. CD-104: billing rate limits.

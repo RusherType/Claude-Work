@@ -61,19 +61,24 @@ afterEach(() => {
 
 describe("POST /api/stripe/webhook", () => {
   it("applies the subscription as fetched from Stripe, not as the event carried it", async () => {
-    // The event still says Growth; Stripe now says Pro (a later change).
-    retrieve.mockResolvedValue(
-      subscription({
-        items: {
-          data: [
-            {
-              current_period_end: 1_767_261_600,
-              price: { id: "price_pro", lookup_key: "clearduty_pro_monthly" },
-            },
-          ],
-        },
-      }),
-    );
+    // The event still says Growth; Stripe now says Pro (a later change). Stripe takes a moment
+    // to answer: the state must be stamped when it was asked for, not when the answer came.
+    const pro = subscription({
+      items: {
+        data: [
+          {
+            current_period_end: 1_767_261_600,
+            price: { id: "price_pro", lookup_key: "clearduty_pro_monthly" },
+          },
+        ],
+      },
+    });
+    let askedAt = 0;
+    retrieve.mockImplementation(async () => {
+      askedAt = Date.now();
+      await new Promise((r) => setTimeout(r, 30));
+      return pro;
+    });
     const body = JSON.stringify(subscriptionEvent());
     const before = Date.now();
     const res = await POST(request(body, signed(body)));
@@ -88,10 +93,11 @@ describe("POST /api/stripe/webhook", () => {
         p_workspace: "11111111-1111-4111-8111-111111111111",
       }),
     );
-    // Ordered by when the state was fetched (now), not by when the event was created (2025).
+    // Ordered by when the state was asked for (now), not when the event was created (2025),
+    // stamped before the request so Stripe's read is never earlier than the stamp.
     const fetchedAt = Date.parse(rpc.mock.calls[0][1].p_fetched_at);
     expect(fetchedAt).toBeGreaterThanOrEqual(before);
-    expect(fetchedAt).toBeLessThanOrEqual(Date.now());
+    expect(fetchedAt).toBeLessThanOrEqual(askedAt);
   });
 
   it("refuses a missing, wrong, tampered or old signature without reading the event", async () => {

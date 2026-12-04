@@ -304,8 +304,8 @@ Tenant data is scoped by `workspace_id` and protected by RLS; shared reference d
     subscription's metadata or else its customer (never a deleted workspace), never moves a
     workspace to another customer (`customer_mismatch`), ignores another subscription's events
     while one is live (`other_subscription`), ignores a state fetched before the one already
-    applied (`stale`; `stripe_synced_at` is when the route got the applied state from Stripe, so
-    two events handled at once apply in the order their states were read), takes the plan from
+    applied (`stale`; `stripe_synced_at` is when the route asked Stripe for the applied state, taken before the
+    request, so a state read before a change never wins over one read after it), takes the plan from
     the price's lookup key (`unknown_price` otherwise), stores the outcome, workspace and Stripe
     ids on the event, and writes a `billing.subscription` audit row with the event id, plan and
     status.
